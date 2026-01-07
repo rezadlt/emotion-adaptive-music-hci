@@ -60,6 +60,7 @@ const ExperimentState = {
     // Adaptive: Spotify playback monitoring
     playbackMonitor: null,
     currentSpotifyUri: null,
+    previousSpotifyUri: null,
     lastAutoAdvanceAtMs: 0,
     autoAdvanceCooldownMs: 2500,
 
@@ -1006,8 +1007,10 @@ async function selectTrack(index, source) {
     ExperimentState.currentTrackIndex = index;
     const track = ExperimentState.currentPlaylist[index];
 
-    // Song count: increment only when switching to a different track
-    if (previousIndex !== index) {
+    // Song count: increment when switching to a different track
+    // Compare track URIs to detect actual song changes (handles playlist switches where indices repeat)
+    const isNewTrack = previousIndex !== index || ExperimentState.previousSpotifyUri !== track.track_uri;
+    if (isNewTrack) {
         ExperimentState.songsPlayedThisCondition += 1;
         updateSongsRemainingUI();
     }
@@ -1123,6 +1126,8 @@ async function playTrackOnSpotify(track) {
             }
             
             ExperimentState.isPlaying = true;
+            // Update previous URI after successful playback start
+            ExperimentState.previousSpotifyUri = spotifyTrack.uri;
             updatePlayButton();
         } else {
             console.warn('Spotify search returned no results');
