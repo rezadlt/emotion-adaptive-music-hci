@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Music Interface Experiment</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/experiment.css') }}">
+    <!-- face-api.js for browser-based emotion detection -->
+    <script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+</head>
+<body class="experiment-mode">
+    <!-- Setup Screen (shown before experiment starts) -->
+    <div id="setup-screen" class="setup-screen">
+        <div class="setup-container">
+            <h1>🎵 Music Interface Study</h1>
+            <p class="study-info">Thank you for participating in this HCI research study.</p>
+            
+            <div class="setup-form">
+                <div class="form-group">
+                    <label for="participant-id">Participant Name: <span style="color: red;">*</span></label>
+                    <input type="text" id="participant-id" placeholder="Enter your name" required>
+                    <small style="color: #666; display: block; margin-top: 5px;">Required to start the experiment</small>
+                </div>
+                
+                <div class="form-group">
+                    <label for="condition-order">Condition Order:</label>
+                    <select id="condition-order">
+                        <option value="manual-first">Manual Selection First</option>
+                        <option value="adaptive-first">Emotion-Adaptive First</option>
+                    </select>
+                </div>
+                
+                <div class="form-group">
+                    <label for="session-duration">Session Length (Total for both conditions):</label>
+                    <select id="session-duration">
+                        <option value="2">2 songs total (1 per condition)</option>
+                        <option value="4">4 songs total (2 per condition)</option>
+                        <option value="6">6 songs total (3 per condition)</option>
+                        <option value="8" selected>8 songs total (4 per condition)</option>
+                    </select>
+                    <p style="font-size: 12px; color: #888; margin-top: 5px;">
+                        Each condition will be half the total songs
+                    </p>
+                </div>
+                
+                <div class="consent-box">
+                    <label style="display: flex; align-items: start; gap: 10px;">
+                        <input type="checkbox" id="consent-checkbox" style="margin-top: 3px;">
+                        <span>
+                            <strong style="color: red;">* Required:</strong> I understand that my interactions will be logged for research purposes
+                        </span>
+                    </label>
+                </div>
+                
+                <button id="start-experiment-btn" class="btn primary large" onclick="startExperiment()" disabled>
+                    Start Experiment
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Experiment Interface -->
+    <div id="experiment-interface" class="container" style="display: none;">
+        <!-- Experiment Header -->
+        <header class="experiment-header">
+            <div class="header-left">
+                <h1>🎵 Music Player</h1>
+                <div id="condition-badge" class="condition-badge">
+                    <span id="condition-label">Manual Selection</span>
+                </div>
+            </div>
+            <div class="header-right">
+                <div class="session-timer">
+                    <span class="timer-label">Songs Remaining:</span>
+                    <span id="session-timer" class="timer-value">-</span>
+                </div>
+                <div class="participant-info">
+                    <span>Name: <strong id="display-participant-id">-</strong></span>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content Area - IDENTICAL LAYOUT FOR BOTH CONDITIONS -->
+        <main class="main-content experiment-layout">
+            
+            <!-- Left Panel: Mood/Emotion Section -->
+            <section class="left-panel">
+                
+                <!-- Manual Mode: Mood Selection Buttons -->
+                <div id="manual-mood-panel" class="mood-panel">
+                    <h2>Select Your Mood</h2>
+                    <div class="mood-buttons">
+                        <button class="mood-btn" data-emotion="happy" onclick="selectMood('happy')">
+                            <span class="mood-emoji">😊</span>
+                            <span class="mood-label">Happy</span>
+                        </button>
+                        <button class="mood-btn" data-emotion="sad" onclick="selectMood('sad')">
+                            <span class="mood-emoji">😢</span>
+                            <span class="mood-label">Sad</span>
+                        </button>
+                        <button class="mood-btn" data-emotion="neutral" onclick="selectMood('neutral')">
+                            <span class="mood-emoji">😐</span>
+                            <span class="mood-label">Neutral</span>
+                        </button>
+                        <button class="mood-btn" data-emotion="angry" onclick="selectMood('angry')">
+                            <span class="mood-emoji">😠</span>
+                            <span class="mood-label">Angry</span>
+                        </button>
+                        <button class="mood-btn" data-emotion="fear" onclick="selectMood('fear')">
+                            <span class="mood-emoji">😰</span>
+                            <span class="mood-label">Fear</span>
+                        </button>
+                        <button class="mood-btn" data-emotion="surprise" onclick="selectMood('surprise')">
+                            <span class="mood-emoji">😲</span>
+                            <span class="mood-label">Surprise</span>
+                        </button>
+                    </div>
+                    <div class="selected-mood">
+                        <span>Current: </span><strong id="manual-mood-display">None</strong>
+                    </div>
+                </div>
+
+                <!-- Adaptive Mode: Webcam & Emotion Detection -->
+                <div id="adaptive-emotion-panel" class="emotion-panel" style="display: none;">
+                    <h2>Emotion Detection</h2>
+                    <div class="webcam-container">
+                        <div class="webcam-feed">
+                            <video id="video-element" autoplay playsinline muted></video>
+                            <canvas id="face-overlay" aria-hidden="true"></canvas>
+                            <div id="webcam-placeholder" class="webcam-placeholder">
+                                <span>📷</span>
+                                <p>Camera initializing...</p>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- Subtle emotion label (transparent but not distracting) -->
+                    <div class="detected-emotion">
+                        <span id="emotion-emoji" class="emotion-emoji-small">😐</span>
+                        <span id="emotion-label" class="emotion-label-small">Neutral</span>
+                        <span id="emotion-confidence" class="emotion-label-small" style="font-weight: 500;">(—)</span>
+                    </div>
+                </div>
+
+            </section>
+
+            <!-- Center Panel: Player -->
+            <section class="center-panel">
+                <div class="now-playing">
+                    <div id="album-art" class="album-art">
+                        <span class="placeholder-icon">🎵</span>
+                    </div>
+                    <div class="track-info">
+                        <h3 id="track-name">No track playing</h3>
+                        <p id="artist-name">Select a mood to begin</p>
+                    </div>
+                    
+                    <!-- Change indicator: shows if system or user changed the song -->
+                    <div id="change-indicator" class="change-indicator" style="display: none;">
+                        <span id="change-icon">🔄</span>
+                        <span id="change-text">Song changed</span>
+                    </div>
+                </div>
+                
+                <div class="player-controls">
+                    <button class="control-btn" onclick="previousTrack()" data-action="prev">⏮️</button>
+                    <button class="control-btn play-btn" id="play-btn" onclick="togglePlay()" data-action="play">▶️</button>
+                    <button class="control-btn" onclick="nextTrack()" data-action="next">⏭️</button>
+                </div>
+                
+                <div class="volume-control">
+                    <span>🔊</span>
+                    <input type="range" id="volume" min="0" max="100" value="50" 
+                           onchange="setVolume(this.value)" data-action="volume">
+                </div>
+
+                <!-- Audio Features (identical in both conditions) -->
+                <div class="audio-features">
+                    <div class="feature">
+                        <label>Valence</label>
+                        <div class="feature-bar">
+                            <div id="valence-bar" class="feature-fill" style="width: 50%"></div>
+                        </div>
+                        <span id="valence-value">0.50</span>
+                    </div>
+                    <div class="feature">
+                        <label>Energy</label>
+                        <div class="feature-bar">
+                            <div id="energy-bar" class="feature-fill" style="width: 50%"></div>
+                        </div>
+                        <span id="energy-value">0.50</span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Right Panel: Playlist -->
+            <section class="right-panel">
+                <h2>Playlist</h2>
+                <div class="playlist-search" style="display:flex; gap:8px; margin: 10px 0;">
+                    <input id="search-input" type="text" placeholder="Search songs or artists" style="flex:1; padding:8px;" />
+                    <button class="btn" onclick="performSearch()" id="search-btn">Search</button>
+                </div>
+                <div id="playlist" class="playlist">
+                    <p class="placeholder-text">Select a mood to see songs</p>
+                </div>
+            </section>
+
+        </main>
+
+        <!-- Footer -->
+        <footer class="experiment-footer">
+            <p>HCI Research Study - Your interactions are being recorded for analysis</p>
+        </footer>
+    </div>
+
+    <!-- Questionnaire Modal -->
+    <div id="questionnaire-modal" class="modal" style="display: none;">
+        <div class="modal-content questionnaire-container">
+            <h2 id="questionnaire-title">Condition Feedback</h2>
+            <p id="questionnaire-subtitle">Please answer the following questions about your experience.</p>
+            
+            <!-- SUS Questionnaire -->
+            <div id="sus-questionnaire" class="questionnaire-section">
+                <h3>System Usability Scale (SUS)</h3>
+                <p class="scale-legend">1 = Strongly Disagree, 5 = Strongly Agree</p>
+                
+                <div class="sus-questions">
+                    <div class="question">
+                        <p>1. I think that I would like to use this system frequently.</p>
+                        <div class="likert-scale">
+                            <label><input type="radio" name="sus_1" value="1"> 1</label>
+                            <label><input type="radio" name="sus_1" value="2"> 2</label>
+                            <label><input type="radio" name="sus_1" value="3"> 3</label>
+                            <label><input type="radio" name="sus_1" value="4"> 4</label>
+                            <label><input type="radio" name="sus_1" value="5"> 5</label>
+                        </div>
+                    </div>
+                    
+                    <div class="question">
+                        <p>2. I found the system unnecessarily complex.</p>
+                        <div class="likert-scale">
+                            <label><input type="radio" name="sus_2" value="1"> 1</label>
+                            <label><input type="radio" name="sus_2" value="2"> 2</label>
+                            <label><input type="radio" name="sus_2" value="3"> 3</label>
+                            <label><input type="radio" name="sus_2" value="4"> 4</label>
+                            <label><input type="radio" name="sus_2" value="5"> 5</label>
+                        </div>
+                    </div>
+                    
+                    <div class="question">
+                        <p>3. I thought the system was easy to use.</p>
+                        <div class="likert-scale">
+                            <label><input type="radio" name="sus_3" value="1"> 1</label>
+                            <label><input type="radio" name="sus_3" value="2"> 2</label>
+                            <label><input type="radio" name="sus_3" value="3"> 3</label>
+                            <label><input type="radio" name="sus_3" value="4"> 4</label>
+                            <label><input type="radio" name="sus_3" value="5"> 5</label>
+                        </div>
+                    </div>
+                    
+                    <div class="question">
+                        <p>4. I think that I would need the support of a technical person to use this system.</p>
+                        <div class="likert-scale">
+                            <label><input type="radio" name="sus_4" value="1"> 1</label>
+                            <label><input type="radio" name="sus_4" value="2"> 2</label>
+                            <label><input type="radio" name="sus_4" value="3"> 3</label>
+                            <label><input type="radio" name="sus_4" value="4"> 4</label>
+                            <label><input type="radio" name="sus_4" value="5"> 5</label>
+                        </div>
+                    </div>
+                    
+                    <div class="question">
+                        <p>5. I found the various functions in this system were well integrated.</p>
+                        <div class="likert-scale">
+                            <label><input type="radio" name="sus_5" value="1"> 1</label>
+                            <label><input type="radio" name="sus_5" value="2"> 2</label>
+                            <label><input type="radio" name="sus_5" value="3"> 3</label>
+                            <label><input type="radio" name="sus_5" value="4"> 4</label>
+                            <label><input type="radio" name="sus_5" value="5"> 5</label>
+                        </div>
+                    </div>
+                    
+                    <div class="question">
+                        <p>6. I thought there was too much inconsistency in this system.</p>
+                        <div class="likert-scale">
+                            <label><input type="radio" name="sus_6" value="1"> 1</label>
+                            <label><input type="radio" name="sus_6" value="2"> 2</label>
+                            <label><input type="radio" name="sus_6" value="3"> 3</label>
+                            <label><input type="radio" name="sus_6" value="4"> 4</label>
+                            <label><input type="radio" name="sus_6" value="5"> 5</label>
+                        </div>
+                    </div>
+                    
+                    <div class="question">
+                        <p>7. I would imagine that most people would learn to use this system very quickly.</p>
+                        <div class="likert-scale">
+                            <label><input type="radio" name="sus_7" value="1"> 1</label>
+                            <label><input type="radio" name="sus_7" value="2"> 2</label>
+                            <label><input type="radio" name="sus_7" value="3"> 3</label>
+                            <label><input type="radio" name="sus_7" value="4"> 4</label>
+                            <label><input type="radio" name="sus_7" value="5"> 5</label>
+                        </div>
+                    </div>
+                    
+                    <div class="question">
+                        <p>8. I found the system very cumbersome to use.</p>
+                        <div class="likert-scale">
+                            <label><input type="radio" name="sus_8" value="1"> 1</label>
+                            <label><input type="radio" name="sus_8" value="2"> 2</label>
+                            <label><input type="radio" name="sus_8" value="3"> 3</label>
+                            <label><input type="radio" name="sus_8" value="4"> 4</label>
+                            <label><input type="radio" name="sus_8" value="5"> 5</label>
+                        </div>
+                    </div>
+                    
+                    <div class="question">
+                        <p>9. I felt very confident using the system.</p>
+                        <div class="likert-scale">
+                            <label><input type="radio" name="sus_9" value="1"> 1</label>
+                            <label><input type="radio" name="sus_9" value="2"> 2</label>
+                            <label><input type="radio" name="sus_9" value="3"> 3</label>
+                            <label><input type="radio" name="sus_9" value="4"> 4</label>
+                            <label><input type="radio" name="sus_9" value="5"> 5</label>
+                        </div>
+                    </div>
+                    
+                    <div class="question">
+                        <p>10. I needed to learn a lot of things before I could get going with this system.</p>
+                        <div class="likert-scale">
+                            <label><input type="radio" name="sus_10" value="1"> 1</label>
+                            <label><input type="radio" name="sus_10" value="2"> 2</label>
+                            <label><input type="radio" name="sus_10" value="3"> 3</label>
+                            <label><input type="radio" name="sus_10" value="4"> 4</label>
+                            <label><input type="radio" name="sus_10" value="5"> 5</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Music-Emotion Fit Questions -->
+            <div id="emotion-fit-questionnaire" class="questionnaire-section">
+                <h3>Music-Emotion Fit</h3>
+                <p class="scale-legend">1 = Strongly Disagree, 5 = Strongly Agree</p>
+                
+                <div class="question">
+                    <p>The music matched my current mood.</p>
+                    <div class="likert-scale">
+                        <label><input type="radio" name="fit_1" value="1"> 1</label>
+                        <label><input type="radio" name="fit_1" value="2"> 2</label>
+                        <label><input type="radio" name="fit_1" value="3"> 3</label>
+                        <label><input type="radio" name="fit_1" value="4"> 4</label>
+                        <label><input type="radio" name="fit_1" value="5"> 5</label>
+                    </div>
+                </div>
+                
+                <div class="question">
+                    <p>I was satisfied with the music recommendations.</p>
+                    <div class="likert-scale">
+                        <label><input type="radio" name="fit_2" value="1"> 1</label>
+                        <label><input type="radio" name="fit_2" value="2"> 2</label>
+                        <label><input type="radio" name="fit_2" value="3"> 3</label>
+                        <label><input type="radio" name="fit_2" value="4"> 4</label>
+                        <label><input type="radio" name="fit_2" value="5"> 5</label>
+                    </div>
+                </div>
+                
+                <div class="question">
+                    <p>The music helped improve my mood.</p>
+                    <div class="likert-scale">
+                        <label><input type="radio" name="fit_3" value="1"> 1</label>
+                        <label><input type="radio" name="fit_3" value="2"> 2</label>
+                        <label><input type="radio" name="fit_3" value="3"> 3</label>
+                        <label><input type="radio" name="fit_3" value="4"> 4</label>
+                        <label><input type="radio" name="fit_3" value="5"> 5</label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Perceived Effort Questions -->
+            <div id="effort-questionnaire" class="questionnaire-section">
+                <h3>Perceived Effort</h3>
+                <p class="scale-legend">1 = Very Low, 5 = Very High</p>
+                
+                <div class="question">
+                    <p>How much mental effort did you need to find suitable music?</p>
+                    <div class="likert-scale">
+                        <label><input type="radio" name="effort_1" value="1"> 1</label>
+                        <label><input type="radio" name="effort_1" value="2"> 2</label>
+                        <label><input type="radio" name="effort_1" value="3"> 3</label>
+                        <label><input type="radio" name="effort_1" value="4"> 4</label>
+                        <label><input type="radio" name="effort_1" value="5"> 5</label>
+                    </div>
+                </div>
+                
+                <div class="question">
+                    <p>How much physical effort (clicking, scrolling) was required?</p>
+                    <div class="likert-scale">
+                        <label><input type="radio" name="effort_2" value="1"> 1</label>
+                        <label><input type="radio" name="effort_2" value="2"> 2</label>
+                        <label><input type="radio" name="effort_2" value="3"> 3</label>
+                        <label><input type="radio" name="effort_2" value="4"> 4</label>
+                        <label><input type="radio" name="effort_2" value="5"> 5</label>
+                    </div>
+                </div>
+                
+                <div class="question">
+                    <p>How hurried or rushed did you feel during the task?</p>
+                    <div class="likert-scale">
+                        <label><input type="radio" name="effort_3" value="1"> 1</label>
+                        <label><input type="radio" name="effort_3" value="2"> 2</label>
+                        <label><input type="radio" name="effort_3" value="3"> 3</label>
+                        <label><input type="radio" name="effort_3" value="4"> 4</label>
+                        <label><input type="radio" name="effort_3" value="5"> 5</label>
+                    </div>
+                </div>
+            </div>
+
+            <button id="submit-questionnaire-btn" class="btn primary large" onclick="submitQuestionnaire()">
+                Submit Feedback
+            </button>
+        </div>
+    </div>
+
+    <!-- Experiment Complete Screen -->
+    <div id="complete-screen" class="complete-screen" style="display: none;">
+        <div class="complete-container">
+            <h1>✅ Experiment Complete</h1>
+            <p>Thank you for participating in this study!</p>
+            
+            <div class="summary-box">
+                <h3>Session Summary</h3>
+                <div id="experiment-summary"></div>
+            </div>
+            
+            <div class="data-export">
+                <h3>Data Export</h3>
+                <button class="btn" onclick="downloadData('json')">Download JSON</button>
+                <button class="btn" onclick="downloadData('csv')">Download CSV</button>
+            </div>
+            
+            <p class="closing-message">
+                You may now close this window or speak with the researcher.
+            </p>
+        </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/experiment.js') }}?v=20251217"></script>
+</body>
+</html>
