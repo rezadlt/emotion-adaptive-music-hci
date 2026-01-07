@@ -26,9 +26,12 @@ const ExperimentState = {
     sessionEndTime: null,
     timerInterval: null,
 
-    // Song-based session length
-    songsPerCondition: 4,
-    songsPlayedThisCondition: 0,
+    // Time-based session length (10 minutes per condition)
+    conditionDurationMs: 10 * 60 * 1000,
+    conditionRemainingMs: 0,
+
+    // Track played songs to avoid repeats
+    playedTrackUris: new Set(),
     
     // Detection settings
     emotionDetectionInterval: 30000, // 30 seconds (fixed interval per RQ)
@@ -387,7 +390,8 @@ async function startExperiment() {
     ExperimentState.participantId = document.getElementById('participant-id').value.trim();
     ExperimentState.conditionOrder = document.getElementById('condition-order').value;
     ExperimentState.sessionDuration = parseInt(document.getElementById('session-duration').value);
-    ExperimentState.songsPerCondition = Math.max(1, Math.floor(ExperimentState.sessionDuration / 2));
+    // Each condition is 10 minutes
+    ExperimentState.conditionDurationMs = 10 * 60 * 1000;
 
     ExperimentLog.meta.participant_id = ExperimentState.participantId;
     ExperimentLog.meta.condition_order = ExperimentState.conditionOrder;
@@ -415,8 +419,9 @@ async function startCondition(condition) {
     ExperimentState.currentPlaylist = [];
     ExperimentState.currentTrackIndex = -1;
     ExperimentState.currentSpotifyUri = null;
-    ExperimentState.songsPlayedThisCondition = 0;
-    updateSongsRemainingUI();
+    ExperimentState.playedTrackUris = new Set();
+    ExperimentState.conditionRemainingMs = ExperimentState.conditionDurationMs;
+    startConditionTimer();
 
     // Reset live mood label state
     ExperimentState.currentPlaylistMood = null;
@@ -524,22 +529,46 @@ function startTimer() {
     }, 1000);
 }
 
-function updateSongsRemainingUI() {
-    const remaining = Math.max(0, ExperimentState.songsPerCondition - ExperimentState.songsPlayedThisCondition);
+function startConditionTimer() {
     const timerEl = document.getElementById('session-timer');
-    if (timerEl) {
-        timerEl.textContent = `${remaining}`;
-        timerEl.className = 'timer-value';
+    if (ExperimentState.timerInterval) {
+        clearInterval(ExperimentState.timerInterval);
     }
+    
+    const updateDisplay = () => {
+        const totalSec = Math.max(0, Math.floor(ExperimentState.conditionRemainingMs / 1000));
+        const minutes = Math.floor(totalSec / 60);
+        const seconds = totalSec % 60;
+        if (timerEl) {
+            timerEl.textContent = `${minutes}:${seconds.toString().padStart(2, '0')}`;
+            if (totalSec <= 60) {
+                timerEl.className = 'timer-value critical';
+            } else if (totalSec <= 120) {
+                timerEl.className = 'timer-value warning';
+            } else {
+                timerEl.className = 'timer-value';
+            }
+        }
+    };
+    
+    updateDisplay();
+    ExperimentState.timerInterval = setInterval(() => {
+        ExperimentState.conditionRemainingMs -= 1000;
+        updateDisplay();
+        if (ExperimentState.conditionRemainingMs <= 0) {
+            endCondition();
+        }
+    }, 1000);
 }
 
-function maybeEndConditionBySongs() {
-    if (ExperimentState.songsPlayedThisCondition >= ExperimentState.songsPerCondition) {
-        // End as soon as quota reached. (Keeps study length consistent.)
-        endCondition();
-        return true;
-    }
-    return false;
+function isTrackAlreadyPlayed(track) {
+    const uri = track.track_uri || track.track_id || `${track.track_name}::${track.artist_name}`;
+    return ExperimentState.playedTrackUris.has(uri);
+}
+
+function markTrackAsPlayed(track) {
+    const uri = track.track_uri || track.track_id || `${track.track_name}::${track.artist_name}`;
+    ExperimentState.playedTrackUris.add(uri);
 }
 
 // ==================== LOGGING ====================
@@ -912,12 +941,6 @@ async function advanceAdaptiveSong(reason) {
     // Reset for the upcoming track
     initTrackEmotionWindow(null, null);
 
-    // If quota reached, finish condition instead of starting another song
-    if (ExperimentState.songsPlayedThisCondition >= ExperimentState.songsPerCondition) {
-        endCondition();
-        return;
-    }
-
     // End-of-track decision point: now it is allowed to start the next song.
     await fetchPlaylistForEmotion(meanEmotion, 'system', { autoPlayFirst: true });
 }
@@ -1120,8 +1143,11 @@ async function fetchPlaylistForEmotion(emotion, source, options = {}) {
         console.log('Received data:', data);
         
         if (data.songs && data.songs.length > 0) {
-            ExperimentState.currentPlaylist = data.songs;
-            // If we’re refreshing the playlist while a track is playing, don’t highlight any list item.
+            // Filter out already-played songs (no repeats)
+            const unplayedSongs = data.songs.filter(s => !isTrackAlreadyPlayed(s));
+            ExperimentState.currentPlaylist = unplayedSongs.length > 0 ? unplayedSongs : data.songs;
+            
+            // If we're refreshing the playlist while a track is playing, don't highlight any list item.
             if (ExperimentState.currentCondition === 'adaptive' && source === 'system' && options.autoPlayFirst === false) {
                 ExperimentState.currentTrackIndex = -1;
             }
@@ -1136,16 +1162,19 @@ async function fetchPlaylistForEmotion(emotion, source, options = {}) {
             }
             updateTrackMoodUI();
 
-            renderPlaylist(data.songs);
-            console.log('Playlist rendered with', data.songs.length, 'songs');
+            renderPlaylist(ExperimentState.currentPlaylist);
+            console.log('Playlist rendered with', ExperimentState.currentPlaylist.length, 'songs (filtered from', data.songs.length, ')');
             
             // Log playlist update
             await logAction('playlist_update', source, {
                 emotion: emotion,
-                song_count: data.songs.length
+                song_count: ExperimentState.currentPlaylist.length
             });
             
-            const autoPlayFirst = options.autoPlayFirst === true || (source !== 'system');
+            // MANUAL MODE: never auto-play; user must click a song
+            // ADAPTIVE MODE: auto-play first track when requested
+            const isManual = ExperimentState.currentCondition === 'manual';
+            const autoPlayFirst = !isManual && (options.autoPlayFirst === true || source !== 'system');
             if (autoPlayFirst) {
                 await selectTrack(0, source);
                 console.log('Auto-playing first track');
@@ -1157,7 +1186,7 @@ async function fetchPlaylistForEmotion(emotion, source, options = {}) {
             ExperimentState.currentPlaylistMood = null;
             updateTrackMoodUI();
             if (playlistEl) {
-                playlistEl.innerHTML = `<p class="placeholder-text">No songs found for “${emotion}”</p>`;
+                playlistEl.innerHTML = `<p class="placeholder-text">No songs found for "${emotion}"</p>`;
             }
         }
     } catch (error) {
@@ -1207,13 +1236,8 @@ async function selectTrack(index, source) {
     ExperimentState.currentTrackMood = ExperimentState.currentPlaylistMood;
     updateTrackMoodUI();
 
-    // Song count: increment when switching to a different track
-    // Compare track URIs to detect actual song changes (handles playlist switches where indices repeat)
-    const isNewTrack = previousIndex !== index || ExperimentState.previousSpotifyUri !== track.track_uri;
-    if (isNewTrack) {
-        ExperimentState.songsPlayedThisCondition += 1;
-        updateSongsRemainingUI();
-    }
+    // Mark this track as played (for no-repeat filtering)
+    markTrackAsPlayed(track);
     
     // Log action
     const actionType = source === 'system' ? 'system_song_change' : 'song_select';
@@ -1248,11 +1272,6 @@ async function selectTrack(index, source) {
     
     // Play on Spotify
     await playTrackOnSpotify(track);
-
-    // End condition if quota reached
-    if (maybeEndConditionBySongs()) {
-        return;
-    }
 }
 
 function showChangeIndicator(source) {

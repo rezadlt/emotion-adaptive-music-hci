@@ -152,8 +152,13 @@ class MusicRecommender:
             )
             filtered = self.df.nsmallest(n * 2, 'distance')
         
-        # Sample n songs from the filtered results (or all if n is None)
-        if n is not None and len(filtered) >= n:
+        # Sample n songs from the filtered results.
+        # IMPORTANT: when requesting ALL songs (n is None), shuffle the order.
+        # Otherwise the API returns the dataset's fixed CSV order, so every new test
+        # starts with the same first tracks.
+        if n is None:
+            selected = filtered.sample(frac=1) if not filtered.empty else filtered
+        elif len(filtered) >= n:
             selected = filtered.sample(n=n)
         else:
             selected = filtered
