@@ -42,6 +42,10 @@ const ExperimentState = {
     isPlaying: false,
     isChangingTrack: false,
 
+    // Live labeling/monitoring
+    currentPlaylistMood: null,
+    currentTrackMood: null,
+
     // Adaptive: start playback once on first detected mood
     hasStartedAdaptivePlayback: false,
     
@@ -67,6 +71,15 @@ const ExperimentState = {
     previousSpotifyUri: null,
     lastAutoAdvanceAtMs: 0,
     autoAdvanceCooldownMs: 2500,
+
+    // Adaptive: playback monitor bookkeeping
+    lastPlaybackProgressMs: null,
+    lastPlaybackDurationMs: null,
+    lastPlaybackRemainingMs: null,
+    lastPlaybackIsPlaying: null,
+    lastPlaybackUri: null,
+    consecutiveNullPlayback: 0,
+    pendingTrackEnd: false,
 
     // Live face overlay
     overlayCanvas: null,
@@ -215,9 +228,85 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
     }
+
+    const refreshCameraBtn = document.getElementById('refresh-camera-btn');
+    if (refreshCameraBtn) {
+        refreshCameraBtn.addEventListener('click', async () => {
+            refreshCameraBtn.disabled = true;
+            const previousText = refreshCameraBtn.textContent;
+            refreshCameraBtn.textContent = 'Refreshing…';
+            try {
+                await refreshCamera();
+            } finally {
+                refreshCameraBtn.disabled = false;
+                refreshCameraBtn.textContent = previousText;
+            }
+        });
+    }
     
     console.log('Experiment initialization complete');
 });
+
+function showCameraFallbackNotice(show) {
+    const notice = document.getElementById('camera-fallback-notice');
+    if (!notice) return;
+    notice.style.display = show ? 'block' : 'none';
+}
+
+function enterManualFallbackFromCameraFailure() {
+    // Stop any camera/detection activity
+    stopAdaptiveDetection();
+    ExperimentState.failedDetections = 0;
+    ExperimentState.faceAcquired = false;
+
+    // Hide adaptive panel and show manual panel so the user can continue
+    const manualPanel = document.getElementById('manual-mood-panel');
+    const adaptivePanel = document.getElementById('adaptive-emotion-panel');
+    if (adaptivePanel) adaptivePanel.style.display = 'none';
+    if (manualPanel) manualPanel.style.display = 'block';
+
+    // Update webcam UI if it's visible later
+    const placeholder = document.getElementById('webcam-placeholder');
+    const videoEl = document.getElementById('video-element');
+    if (videoEl) videoEl.style.display = 'none';
+    if (placeholder) {
+        placeholder.style.display = 'flex';
+        placeholder.innerHTML = '<span>📷</span><p>Camera paused</p>';
+    }
+
+    // Remove adaptive status message if present
+    const statusDiv = document.getElementById('detectionStatus');
+    if (statusDiv) statusDiv.remove();
+
+    showCameraFallbackNotice(true);
+}
+
+async function refreshCamera() {
+    // Only meaningful in adaptive condition
+    if (ExperimentState.currentCondition !== 'adaptive') return;
+
+    showCameraFallbackNotice(false);
+
+    // Switch UI back to adaptive panel
+    const manualPanel = document.getElementById('manual-mood-panel');
+    const adaptivePanel = document.getElementById('adaptive-emotion-panel');
+    if (manualPanel) manualPanel.style.display = 'none';
+    if (adaptivePanel) adaptivePanel.style.display = 'block';
+
+    // Reset state and try camera again
+    stopAdaptiveDetection();
+    ExperimentState.useMockEmotion = false;
+    ExperimentState.failedDetections = 0;
+    ExperimentState.faceAcquired = false;
+
+    const placeholder = document.getElementById('webcam-placeholder');
+    if (placeholder) {
+        placeholder.style.display = 'flex';
+        placeholder.innerHTML = '<span>📷</span><p>Camera initializing...</p>';
+    }
+
+    await startAdaptiveDetection();
+}
 
 // ==================== LIVE FACE MONITORING (OVERLAY) ====================
 
@@ -328,6 +417,14 @@ async function startCondition(condition) {
     ExperimentState.currentSpotifyUri = null;
     ExperimentState.songsPlayedThisCondition = 0;
     updateSongsRemainingUI();
+
+    // Reset live mood label state
+    ExperimentState.currentPlaylistMood = null;
+    ExperimentState.currentTrackMood = null;
+    updateTrackMoodUI();
+
+    // Reset adaptive one-time auto-start per condition
+    ExperimentState.hasStartedAdaptivePlayback = false;
 
     // Reset per-condition active interaction tracking
     finalizeActiveInteractionWindow();
@@ -458,6 +555,19 @@ function getCurrentSongName() {
         return ExperimentState.currentPlaylist[ExperimentState.currentTrackIndex].track_name;
     }
     return null;
+}
+
+function formatMoodLabel(mood) {
+    if (!mood) return '—';
+    const s = String(mood).trim();
+    if (!s) return '—';
+    return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function updateTrackMoodUI() {
+    const el = document.getElementById('track-mood-label');
+    if (!el) return;
+    el.textContent = formatMoodLabel(ExperimentState.currentTrackMood ?? ExperimentState.currentPlaylistMood);
 }
 
 // ==================== MANUAL MODE FUNCTIONS ====================
@@ -814,33 +924,73 @@ async function advanceAdaptiveSong(reason) {
 
 function startPlaybackMonitor() {
     if (ExperimentState.playbackMonitor) return;
-    if (ExperimentState.lastPlaybackProgressMs === undefined) {
-        ExperimentState.lastPlaybackProgressMs = null;
-    }
     ExperimentState.playbackMonitor = setInterval(async () => {
         if (ExperimentState.currentCondition !== 'adaptive') return;
         if (!ExperimentState.isPlaying) return;
-        if (ExperimentState.currentTrackIndex < 0) return;
+        // Do not depend on playlist index: during adaptive playback we may refresh
+        // the playlist UI (mood change) without changing the current song.
 
         try {
             const resp = await fetch('/api/spotify/playback');
             if (!resp.ok) return;
             const data = await resp.json();
             const pb = data.playback;
-            if (!pb) return;
+
+            // Spotify may return null right after a track ends.
+            if (!pb) {
+                ExperimentState.consecutiveNullPlayback += 1;
+
+                // If we were near the end (or expecting end) and playback disappears, advance.
+                const lastRemaining = ExperimentState.lastPlaybackRemainingMs;
+                const wasPlaying = ExperimentState.lastPlaybackIsPlaying === true;
+                const nearEnd = typeof lastRemaining === 'number' && lastRemaining <= 4000;
+
+                if ((ExperimentState.pendingTrackEnd && wasPlaying) || (wasPlaying && nearEnd && ExperimentState.consecutiveNullPlayback >= 2)) {
+                    ExperimentState.pendingTrackEnd = false;
+                    ExperimentState.consecutiveNullPlayback = 0;
+                    await advanceAdaptiveSong('track_end');
+                }
+                return;
+            }
+
+            ExperimentState.consecutiveNullPlayback = 0;
 
             // RQ rule: do not switch mid-track.
             // We only advance AFTER the current track ends / transitions.
-            if (typeof pb.progress_ms === 'number') {
-                const last = ExperimentState.lastPlaybackProgressMs;
-                ExperimentState.lastPlaybackProgressMs = pb.progress_ms;
+            const progress = pb.progress_ms;
+            const duration = pb.duration_ms;
+            const isPlaying = pb.is_playing;
+            const uri = pb.uri;
+
+            if (typeof progress === 'number') {
+                const lastProgress = ExperimentState.lastPlaybackProgressMs;
+                ExperimentState.lastPlaybackProgressMs = progress;
+                ExperimentState.lastPlaybackDurationMs = typeof duration === 'number' ? duration : ExperimentState.lastPlaybackDurationMs;
+                ExperimentState.lastPlaybackIsPlaying = isPlaying;
+                ExperimentState.lastPlaybackUri = uri || ExperimentState.lastPlaybackUri;
+
+                // Track remaining time to avoid advancing on pauses.
+                if (typeof duration === 'number') {
+                    ExperimentState.lastPlaybackRemainingMs = duration - progress;
+                }
+
+                // If we're close to the end, arm the "pending end" flag.
+                const remaining = typeof duration === 'number' ? (duration - progress) : null;
+                if (typeof remaining === 'number' && remaining <= 2500) {
+                    ExperimentState.pendingTrackEnd = true;
+                }
 
                 // When Spotify transitions to next track, progress resets and/or uri changes.
-                const uriChanged = pb.uri && ExperimentState.currentSpotifyUri && pb.uri !== ExperimentState.currentSpotifyUri;
-                const progressReset = typeof last === 'number' && pb.progress_ms < last;
+                const uriChanged = uri && ExperimentState.currentSpotifyUri && uri !== ExperimentState.currentSpotifyUri;
+                const progressReset = typeof lastProgress === 'number' && progress < lastProgress;
+                const nearEnd = typeof remaining === 'number' && remaining <= 4000;
 
-                if (uriChanged || progressReset || pb.is_playing === false) {
-                    ExperimentState.currentSpotifyUri = pb.uri || ExperimentState.currentSpotifyUri;
+                // Only treat "not playing" as track end if we were near the end (otherwise it's likely a pause).
+                const endedOrTransitioned = uriChanged || progressReset || (isPlaying === false && (ExperimentState.pendingTrackEnd || nearEnd));
+
+                if (endedOrTransitioned) {
+                    ExperimentState.pendingTrackEnd = false;
+                    ExperimentState.currentSpotifyUri = uri || ExperimentState.currentSpotifyUri;
                     await advanceAdaptiveSong('track_end');
                 }
             }
@@ -903,25 +1053,8 @@ async function detectAndUpdateEmotion() {
             
             // After multiple failures, switch to mock mode
             if (ExperimentState.failedDetections >= ExperimentState.maxFailedDetections) {
-                console.warn('Too many failed detections, switching to mock mode');
-                const placeholder = document.getElementById('webcam-placeholder');
-                const videoEl = document.getElementById('video-element');
-                
-                stopAdaptiveDetection();
-                ExperimentState.useMockEmotion = true;
-                ExperimentState.failedDetections = 0;
-                ExperimentState.faceAcquired = false;
-                
-                if (videoEl) videoEl.style.display = 'none';
-                if (placeholder) {
-                    placeholder.style.display = 'flex';
-                    placeholder.innerHTML = '<span>🎭</span><p>Switched to simulated mode<br/><small>No face detected after multiple attempts</small></p>';
-                }
-                
-                // Remove status div
-                if (statusDiv) statusDiv.remove();
-                
-                startMockEmotionDetection();
+                console.warn('Too many failed detections, switching to manual selection (with camera refresh option)');
+                enterManualFallbackFromCameraFailure();
             }
             return false;
         }
@@ -972,8 +1105,8 @@ async function detectAndUpdateEmotion() {
 
 async function fetchPlaylistForEmotion(emotion, source, options = {}) {
     console.log('fetchPlaylistForEmotion called:', emotion, source);
+    const playlistEl = document.getElementById('playlist');
     try {
-        const playlistEl = document.getElementById('playlist');
         if (playlistEl) {
             playlistEl.innerHTML = '<p class="placeholder-text">🎵 Loading songs for ' + emotion + '...</p>';
         }
@@ -993,6 +1126,16 @@ async function fetchPlaylistForEmotion(emotion, source, options = {}) {
                 ExperimentState.currentTrackIndex = -1;
             }
 
+            // Live mood label: playlist mood is the emotion used to fetch
+            ExperimentState.currentPlaylistMood = emotion;
+            // Only clear the track mood if we're about to start a new track.
+            // If adaptive mode is refreshing the playlist mid-track (autoPlayFirst=false), keep the current track mood stable.
+            const isMidTrackRefresh = (ExperimentState.currentCondition === 'adaptive' && source === 'system' && options.autoPlayFirst === false);
+            if (!isMidTrackRefresh) {
+                ExperimentState.currentTrackMood = null;
+            }
+            updateTrackMoodUI();
+
             renderPlaylist(data.songs);
             console.log('Playlist rendered with', data.songs.length, 'songs');
             
@@ -1011,6 +1154,8 @@ async function fetchPlaylistForEmotion(emotion, source, options = {}) {
             console.warn('No songs in response');
             ExperimentState.currentPlaylist = [];
             ExperimentState.currentTrackIndex = -1;
+            ExperimentState.currentPlaylistMood = null;
+            updateTrackMoodUI();
             if (playlistEl) {
                 playlistEl.innerHTML = `<p class="placeholder-text">No songs found for “${emotion}”</p>`;
             }
@@ -1057,6 +1202,10 @@ async function selectTrack(index, source) {
     const previousIndex = ExperimentState.currentTrackIndex;
     ExperimentState.currentTrackIndex = index;
     const track = ExperimentState.currentPlaylist[index];
+
+    // Live mood label: track inherits the mood of the playlist it was selected from
+    ExperimentState.currentTrackMood = ExperimentState.currentPlaylistMood;
+    updateTrackMoodUI();
 
     // Song count: increment when switching to a different track
     // Compare track URIs to detect actual song changes (handles playlist switches where indices repeat)
@@ -1164,6 +1313,13 @@ async function playTrackOnSpotify(track) {
             const spotifyTrack = searchData.tracks[0];
 
             ExperimentState.currentSpotifyUri = spotifyTrack.uri;
+            ExperimentState.lastPlaybackUri = spotifyTrack.uri;
+            ExperimentState.lastPlaybackProgressMs = null;
+            ExperimentState.lastPlaybackDurationMs = null;
+            ExperimentState.lastPlaybackRemainingMs = null;
+            ExperimentState.lastPlaybackIsPlaying = null;
+            ExperimentState.consecutiveNullPlayback = 0;
+            ExperimentState.pendingTrackEnd = false;
             
             // Update album art
             if (spotifyTrack.album_art) {
