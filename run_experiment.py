@@ -15,7 +15,7 @@ if __name__ == '__main__':
     print("\nInitializing in MOCK MODE (no webcam/Spotify needed)...")
     
     # Initialize with mock data
-    initialize_app(use_mock=True)
+    initialize_app(use_mock=False)
     
     print("\n" + "="*60)
     print("✓ Server ready!")

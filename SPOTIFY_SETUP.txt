@@ -1,0 +1,50 @@
+# HOW TO USE REAL SPOTIFY MUSIC
+
+## Requirements:
+1. Spotify Premium account
+2. Spotify app installed and running
+3. API credentials from Spotify Developer Dashboard
+
+## Setup Steps:
+
+### 1. Get Spotify Developer Credentials:
+   - Go to: https://developer.spotify.com/dashboard
+   - Create new app
+   - Get Client ID and Client Secret
+   - Add redirect URI: http://localhost:5000/callback
+
+### 2. Create .env file in emotion-adaptive-music-hci/:
+```
+SPOTIFY_CLIENT_ID=your_actual_client_id_here
+SPOTIFY_CLIENT_SECRET=your_actual_client_secret_here
+SPOTIFY_REDIRECT_URI=http://localhost:5000/callback
+```
+
+### 3. Install Spotify (if not already):
+   - Download: https://www.spotify.com/download/
+   - Log in with Premium account
+   - Keep it open during experiment
+
+### 4. Update run_experiment.py:
+Change line:
+    initialize_app(use_mock=True)
+To:
+    initialize_app(use_mock=False)
+
+### 5. Run experiment:
+   - First time will open browser for authorization
+   - Grant permissions
+   - Music will play through Spotify app
+
+## Important Notes:
+- Requires active internet connection
+- Requires Spotify Premium (Free doesn't allow API playback)
+- Music quality/availability depends on Spotify catalog
+- May have ads if using Free account (not recommended)
+
+## For Your Experiment:
+Mock mode is BETTER because:
+- No technical issues during participant sessions
+- No music preference bias
+- Focuses on interaction patterns (your actual research question)
+- All data logging works identically

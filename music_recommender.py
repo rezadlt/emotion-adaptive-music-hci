@@ -171,7 +171,7 @@ class MusicRecommender:
         
         return songs
 
-    def search_tracks(self, query: str, limit: int = 20):
+    def search_tracks(self, query: str, limit: int = 100):
         """Search the loaded dataset by track name or artist name.
 
         This keeps the search within the same music pool used for recommendations.
