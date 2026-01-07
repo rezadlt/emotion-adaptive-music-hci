@@ -939,7 +939,7 @@ async function fetchPlaylistForEmotion(emotion, source) {
         if (playlistEl) {
             playlistEl.innerHTML = '<p class="placeholder-text">Loading songs…</p>';
         }
-        const response = await fetch(`/api/recommendations/${emotion}?n=5`);
+        const response = await fetch(`/api/recommendations/${emotion}?n=20`);
         console.log('Response status:', response.status);
         if (!response.ok) {
             const text = await response.text();

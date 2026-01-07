@@ -44,10 +44,10 @@ class MusicRecommender:
         try:
             path = Path(self.dataset_path)
             if not path.exists():
-                print(f"Dataset not found at {self.dataset_path}")
-                print("Please download from: https://www.kaggle.com/datasets/solomonameh/spotify-music-dataset")
-                self._create_sample_dataset()
-                return True
+                raise FileNotFoundError(
+                    f"Dataset not found at {self.dataset_path}\n"
+                    f"Please ensure the Spotify dataset CSV is placed in the correct location."
+                )
             
             self.df = pd.read_csv(self.dataset_path)
             self._preprocess_dataset()
@@ -57,8 +57,7 @@ class MusicRecommender:
             
         except Exception as e:
             print(f"Error loading dataset: {e}")
-            self._create_sample_dataset()
-            return True
+            raise
     
     def _preprocess_dataset(self):
         """Preprocess the dataset for emotion mapping."""
@@ -110,48 +109,6 @@ class MusicRecommender:
         
         if 'artist_name' not in self.df.columns:
             self.df['artist_name'] = 'Unknown Artist'
-    
-    def _create_sample_dataset(self):
-        """Create a sample dataset for testing when real data is unavailable."""
-        print("Creating sample dataset for testing...")
-        
-        # Sample songs with varied audio features
-        sample_data = [
-            # Happy songs (high valence, high energy)
-            {'track_name': 'Happy', 'artist_name': 'Pharrell Williams', 'valence': 0.96, 'energy': 0.82, 'tempo': 160},
-            {'track_name': 'Uptown Funk', 'artist_name': 'Bruno Mars', 'valence': 0.87, 'energy': 0.89, 'tempo': 115},
-            {'track_name': "Can't Stop the Feeling", 'artist_name': 'Justin Timberlake', 'valence': 0.93, 'energy': 0.85, 'tempo': 113},
-            {'track_name': 'Walking on Sunshine', 'artist_name': 'Katrina and the Waves', 'valence': 0.95, 'energy': 0.88, 'tempo': 108},
-            {'track_name': 'Good as Hell', 'artist_name': 'Lizzo', 'valence': 0.85, 'energy': 0.73, 'tempo': 96},
-            
-            # Sad songs (low valence, low energy)
-            {'track_name': 'Someone Like You', 'artist_name': 'Adele', 'valence': 0.18, 'energy': 0.32, 'tempo': 68},
-            {'track_name': 'All Too Well', 'artist_name': 'Taylor Swift', 'valence': 0.21, 'energy': 0.35, 'tempo': 93},
-            {'track_name': 'Fix You', 'artist_name': 'Coldplay', 'valence': 0.24, 'energy': 0.38, 'tempo': 69},
-            {'track_name': 'Hurt', 'artist_name': 'Johnny Cash', 'valence': 0.15, 'energy': 0.25, 'tempo': 72},
-            {'track_name': 'Mad World', 'artist_name': 'Gary Jules', 'valence': 0.12, 'energy': 0.22, 'tempo': 88},
-            
-            # Neutral songs (medium valence, medium energy)
-            {'track_name': 'Viva la Vida', 'artist_name': 'Coldplay', 'valence': 0.52, 'energy': 0.55, 'tempo': 138},
-            {'track_name': 'Counting Stars', 'artist_name': 'OneRepublic', 'valence': 0.48, 'energy': 0.58, 'tempo': 122},
-            {'track_name': 'Believer', 'artist_name': 'Imagine Dragons', 'valence': 0.45, 'energy': 0.52, 'tempo': 125},
-            {'track_name': 'Radioactive', 'artist_name': 'Imagine Dragons', 'valence': 0.42, 'energy': 0.55, 'tempo': 136},
-            {'track_name': 'Take Me to Church', 'artist_name': 'Hozier', 'valence': 0.50, 'energy': 0.48, 'tempo': 129},
-            
-            # Angry/Intense songs (low valence, high energy)
-            {'track_name': 'In the End', 'artist_name': 'Linkin Park', 'valence': 0.25, 'energy': 0.78, 'tempo': 105},
-            {'track_name': 'Killing in the Name', 'artist_name': 'Rage Against the Machine', 'valence': 0.18, 'energy': 0.92, 'tempo': 85},
-            {'track_name': 'Bodies', 'artist_name': 'Drowning Pool', 'valence': 0.22, 'energy': 0.95, 'tempo': 149},
-            
-            # Calm/Relaxing songs (moderate valence, low energy, high acousticness)
-            {'track_name': 'Weightless', 'artist_name': 'Marconi Union', 'valence': 0.35, 'energy': 0.18, 'tempo': 60},
-            {'track_name': 'Clair de Lune', 'artist_name': 'Debussy', 'valence': 0.42, 'energy': 0.15, 'tempo': 48},
-            {'track_name': 'River Flows in You', 'artist_name': 'Yiruma', 'valence': 0.38, 'energy': 0.22, 'tempo': 72},
-        ]
-        
-        self.df = pd.DataFrame(sample_data)
-        self.is_loaded = True
-        print(f"Created sample dataset with {len(self.df)} tracks")
     
     def get_songs_for_emotion(self, emotion, n=5):
         """
