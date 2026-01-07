@@ -28,6 +28,7 @@ class SpotifyClient:
         self.is_authenticated = False
         self.current_track = None
         self.device_id = None
+        self.last_error = None
         
     def authenticate(self):
         """
@@ -70,14 +71,50 @@ class SpotifyClient:
         try:
             devices = self.sp.devices()
             if devices['devices']:
-                # Prefer active device, otherwise use first available
-                active = next((d for d in devices['devices'] if d['is_active']), None)
-                self.device_id = active['id'] if active else devices['devices'][0]['id']
-                print(f"Using device: {active['name'] if active else devices['devices'][0]['name']}")
+                # Prefer active device, otherwise use first available with an id.
+                # Some devices may have null id or be restricted.
+                active = next((d for d in devices['devices'] if d.get('is_active') and d.get('id')), None)
+                candidate = active
+                if not candidate:
+                    candidate = next(
+                        (d for d in devices['devices'] if d.get('id') and not d.get('is_restricted')),
+                        None
+                    )
+                if not candidate:
+                    candidate = next((d for d in devices['devices'] if d.get('id')), None)
+
+                self.device_id = candidate.get('id') if candidate else None
+                if candidate:
+                    print(f"Using device: {candidate.get('name', 'Unknown')}")
+                else:
+                    print("No usable Spotify device found (no device id).")
             else:
                 print("No Spotify devices found. Please open Spotify on a device.")
         except Exception as e:
             print(f"Error getting devices: {e}")
+
+    def get_devices(self) -> List[Dict[str, Any]]:
+        """Return available devices (for debugging / UI)."""
+        if not self.is_authenticated:
+            return []
+
+        try:
+            devices = self.sp.devices() or {}
+            out = []
+            for d in devices.get('devices', []) or []:
+                out.append({
+                    'id': d.get('id'),
+                    'name': d.get('name'),
+                    'type': d.get('type'),
+                    'is_active': bool(d.get('is_active')),
+                    'is_private_session': bool(d.get('is_private_session')),
+                    'is_restricted': bool(d.get('is_restricted')),
+                    'volume_percent': d.get('volume_percent'),
+                })
+            return out
+        except Exception as e:
+            self.last_error = f"Error getting devices: {e}"
+            return []
     
     def search_track(self, track_name: str, artist_name: Optional[str] = None, limit: int = 5) -> List[Dict]:
         """
@@ -164,20 +201,40 @@ class SpotifyClient:
         """
         if not self.is_authenticated:
             print("Not authenticated with Spotify")
+            self.last_error = "Not authenticated with Spotify"
             return False
             
         try:
+            self.last_error = None
             self._update_devices()
             if not self.device_id:
-                print("No active Spotify device found")
+                msg = (
+                    "No Spotify device available. Open Spotify (desktop/mobile/web player) "
+                    "and start playing something once, then try again."
+                )
+                print(msg)
+                self.last_error = msg
                 return False
-            
-            self.sp.start_playback(device_id=self.device_id, uris=[track_uri])
+
+            # Transfer playback to the selected device to avoid "No active device" errors.
+            try:
+                self.sp.transfer_playback(device_id=self.device_id, force_play=True)
+            except Exception:
+                # Transfer may fail for some device types; still try start_playback.
+                pass
+
+            try:
+                self.sp.start_playback(device_id=self.device_id, uris=[track_uri])
+            except Exception:
+                # Fallback: try without specifying device_id (uses active device).
+                self.sp.start_playback(uris=[track_uri])
+
             self.current_track = track_uri
             return True
             
         except Exception as e:
             print(f"Playback error: {e}")
+            self.last_error = str(e)
             return False
     
     def play_tracks(self, track_uris: List[str]) -> bool:
@@ -194,16 +251,30 @@ class SpotifyClient:
             return False
             
         try:
+            self.last_error = None
             self._update_devices()
             if not self.device_id:
+                self.last_error = (
+                    "No Spotify device available. Open Spotify on a device and try again."
+                )
                 return False
-            
-            self.sp.start_playback(device_id=self.device_id, uris=track_uris)
+
+            try:
+                self.sp.transfer_playback(device_id=self.device_id, force_play=True)
+            except Exception:
+                pass
+
+            try:
+                self.sp.start_playback(device_id=self.device_id, uris=track_uris)
+            except Exception:
+                self.sp.start_playback(uris=track_uris)
+
             self.current_track = track_uris[0]
             return True
             
         except Exception as e:
             print(f"Playback error: {e}")
+            self.last_error = str(e)
             return False
     
     def pause(self) -> bool:

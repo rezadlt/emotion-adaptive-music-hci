@@ -174,23 +174,7 @@
                            onchange="setVolume(this.value)" data-action="volume">
                 </div>
 
-                <!-- Audio Features (identical in both conditions) -->
-                <div class="audio-features">
-                    <div class="feature">
-                        <label>Valence</label>
-                        <div class="feature-bar">
-                            <div id="valence-bar" class="feature-fill" style="width: 50%"></div>
-                        </div>
-                        <span id="valence-value">0.50</span>
-                    </div>
-                    <div class="feature">
-                        <label>Energy</label>
-                        <div class="feature-bar">
-                            <div id="energy-bar" class="feature-fill" style="width: 50%"></div>
-                        </div>
-                        <span id="energy-value">0.50</span>
-                    </div>
-                </div>
+                <!-- Audio Features removed per user request (valence and energy hidden) -->
             </section>
 
             <!-- Right Panel: Playlist -->
@@ -219,8 +203,116 @@
             <h2 id="questionnaire-title">Condition Feedback</h2>
             <p id="questionnaire-subtitle">Please answer the following questions about your experience.</p>
             
-            <!-- SUS Questionnaire -->
-            <div id="sus-questionnaire" class="questionnaire-section">
+            <!-- Manual Condition SUS Questionnaire -->
+            <div id="sus-questionnaire-manual" class="questionnaire-section" style="display:none;">
+                <h3>System Usability Feedback (Manual Selection)</h3>
+                <p class="scale-legend">1 = Strongly Disagree, 5 = Strongly Agree</p>
+                <div class="sus-questions">
+                    <div class="question">
+                        <p>1. I enjoyed manually browsing and choosing music.</p>
+                        <div class="likert-scale">
+                            <label><input type="radio" name="sus_1" value="1"> 1</label>
+                            <label><input type="radio" name="sus_1" value="2"> 2</label>
+                            <label><input type="radio" name="sus_1" value="3"> 3</label>
+                            <label><input type="radio" name="sus_1" value="4"> 4</label>
+                            <label><input type="radio" name="sus_1" value="5"> 5</label>
+                        </div>
+                    </div>
+                    <div class="question">
+                        <p>2. The mood buttons helped me find the right music quickly.</p>
+                        <div class="likert-scale">
+                            <label><input type="radio" name="sus_2" value="1"> 1</label>
+                            <label><input type="radio" name="sus_2" value="2"> 2</label>
+                            <label><input type="radio" name="sus_2" value="3"> 3</label>
+                            <label><input type="radio" name="sus_2" value="4"> 4</label>
+                            <label><input type="radio" name="sus_2" value="5"> 5</label>
+                        </div>
+                    </div>
+                    <div class="question">
+                        <p>3. It was easy to browse through the music options.</p>
+                        <div class="likert-scale">
+                            <label><input type="radio" name="sus_3" value="1"> 1</label>
+                            <label><input type="radio" name="sus_3" value="2"> 2</label>
+                            <label><input type="radio" name="sus_3" value="3"> 3</label>
+                            <label><input type="radio" name="sus_3" value="4"> 4</label>
+                            <label><input type="radio" name="sus_3" value="5"> 5</label>
+                        </div>
+                    </div>
+                    <div class="question">
+                        <p>4. I felt in control of the music selection process.</p>
+                        <div class="likert-scale">
+                            <label><input type="radio" name="sus_4" value="1"> 1</label>
+                            <label><input type="radio" name="sus_4" value="2"> 2</label>
+                            <label><input type="radio" name="sus_4" value="3"> 3</label>
+                            <label><input type="radio" name="sus_4" value="4"> 4</label>
+                            <label><input type="radio" name="sus_4" value="5"> 5</label>
+                        </div>
+                    </div>
+                    <div class="question">
+                        <p>5. All the music selection features worked well together.</p>
+                        <div class="likert-scale">
+                            <label><input type="radio" name="sus_5" value="1"> 1</label>
+                            <label><input type="radio" name="sus_5" value="2"> 2</label>
+                            <label><input type="radio" name="sus_5" value="3"> 3</label>
+                            <label><input type="radio" name="sus_5" value="4"> 4</label>
+                            <label><input type="radio" name="sus_5" value="5"> 5</label>
+                        </div>
+                    </div>
+                    <div class="question">
+                        <p>6. The interface was clear and consistent.</p>
+                        <div class="likert-scale">
+                            <label><input type="radio" name="sus_6" value="1"> 1</label>
+                            <label><input type="radio" name="sus_6" value="2"> 2</label>
+                            <label><input type="radio" name="sus_6" value="3"> 3</label>
+                            <label><input type="radio" name="sus_6" value="4"> 4</label>
+                            <label><input type="radio" name="sus_6" value="5"> 5</label>
+                        </div>
+                    </div>
+                    <div class="question">
+                        <p>7. I could easily learn how to use the manual selection system.</p>
+                        <div class="likert-scale">
+                            <label><input type="radio" name="sus_7" value="1"> 1</label>
+                            <label><input type="radio" name="sus_7" value="2"> 2</label>
+                            <label><input type="radio" name="sus_7" value="3"> 3</label>
+                            <label><input type="radio" name="sus_7" value="4"> 4</label>
+                            <label><input type="radio" name="sus_7" value="5"> 5</label>
+                        </div>
+                    </div>
+                    <div class="question">
+                        <p>8. Selecting music manually felt smooth and natural.</p>
+                        <div class="likert-scale">
+                            <label><input type="radio" name="sus_8" value="1"> 1</label>
+                            <label><input type="radio" name="sus_8" value="2"> 2</label>
+                            <label><input type="radio" name="sus_8" value="3"> 3</label>
+                            <label><input type="radio" name="sus_8" value="4"> 4</label>
+                            <label><input type="radio" name="sus_8" value="5"> 5</label>
+                        </div>
+                    </div>
+                    <div class="question">
+                        <p>9. I felt confident using the manual selection system.</p>
+                        <div class="likert-scale">
+                            <label><input type="radio" name="sus_9" value="1"> 1</label>
+                            <label><input type="radio" name="sus_9" value="2"> 2</label>
+                            <label><input type="radio" name="sus_9" value="3"> 3</label>
+                            <label><input type="radio" name="sus_9" value="4"> 4</label>
+                            <label><input type="radio" name="sus_9" value="5"> 5</label>
+                        </div>
+                    </div>
+                    <div class="question">
+                        <p>10. I could start using this system right away without instructions.</p>
+                        <div class="likert-scale">
+                            <label><input type="radio" name="sus_10" value="1"> 1</label>
+                            <label><input type="radio" name="sus_10" value="2"> 2</label>
+                            <label><input type="radio" name="sus_10" value="3"> 3</label>
+                            <label><input type="radio" name="sus_10" value="4"> 4</label>
+                            <label><input type="radio" name="sus_10" value="5"> 5</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Adaptive Condition SUS Questionnaire -->
+            <div id="sus-questionnaire-adaptive" class="questionnaire-section" style="display:none;">
                 <h3>System Usability Feedback</h3>
                 <p class="scale-legend">1 = Strongly Disagree, 5 = Strongly Agree</p>
                 <div class="sus-questions">

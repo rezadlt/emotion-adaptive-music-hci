@@ -14,3 +14,4 @@ sleep 1
 # Run with Python 3.11 virtual environment
 echo "Starting HCI Experiment server..."
 .venv311/bin/python app.py --real
+

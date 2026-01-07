@@ -60,7 +60,8 @@ def index():
 @app.route('/api/recommendations/<emotion>')
 def get_recommendations(emotion):
     """Get music recommendations for a specific emotion."""
-    n = request.args.get('n', 5, type=int)
+    n_param = request.args.get('n', '5')
+    n = None if n_param == 'all' else int(n_param)
     songs = music_recommender.get_songs_for_emotion(emotion, n=n)
     return jsonify({'emotion': emotion, 'songs': songs})
 
@@ -103,9 +104,24 @@ def spotify_play():
     
     if spotify_client and track_uri:
         ok = spotify_client.play_track(track_uri)
-        return jsonify({'success': bool(ok)})
+        if ok:
+            return jsonify({'success': True})
+        return jsonify({'success': False, 'error': getattr(spotify_client, 'last_error', None)})
     
     return jsonify({'error': 'Invalid request'}), 400
+
+
+@app.route('/api/spotify/devices')
+def spotify_devices():
+    """List available Spotify Connect devices (debug helper)."""
+    if not spotify_client:
+        return jsonify({'success': False, 'error': 'Spotify not initialized'}), 500
+
+    devices = []
+    if hasattr(spotify_client, 'get_devices'):
+        devices = spotify_client.get_devices() or []
+
+    return jsonify({'success': True, 'devices': devices, 'selected_device_id': getattr(spotify_client, 'device_id', None)})
 
 
 @app.route('/api/spotify/control', methods=['POST'])

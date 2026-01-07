@@ -40,6 +40,10 @@ const ExperimentState = {
     currentTrackIndex: -1,
     currentEmotion: 'neutral',
     isPlaying: false,
+    isChangingTrack: false,
+
+    // Adaptive: start playback once on first detected mood
+    hasStartedAdaptivePlayback: false,
     
     // Webcam
     videoStream: null,
@@ -703,18 +707,40 @@ async function updateEmotionUI(emotion, confidence) {
     ExperimentState.lastDetectedEmotion = emotion;
     ExperimentState.lastDetectedConfidence = confidence;
 
-    // In adaptive mode: do NOT switch songs mid-track.
-    // Instead, accumulate emotions during the current track, and select the next track
-    // based on the mean (weighted) emotion when the track ends (or user presses Next).
+    // Adaptive mode: keep sampling emotions during the current track
+    if (ExperimentState.currentCondition === 'adaptive' && ExperimentState.isPlaying) {
+        addTrackEmotionSample(emotion, confidence);
+    }
+
+    // In adaptive mode:
+    // - On the FIRST detected mood, start playback from that mood (user asked for this).
+    // - After playback starts, mood changes only refresh the playlist UI and NEVER interrupt the song (RQ rule).
     if (ExperimentState.currentCondition === 'adaptive') {
+        const previousEmotion = ExperimentState.currentEmotion;
         ExperimentState.currentEmotion = emotion;
 
-        // Accumulate sample if a track is currently active
-        if (ExperimentState.currentTrackIndex >= 0) {
-            addTrackEmotionSample(emotion, confidence);
-        } else {
-            // No track yet: use the first detected emotion to start playback
-            await fetchPlaylistForEmotion(emotion, 'system');
+        // First-time: start playback from the first detected mood
+        if (!ExperimentState.hasStartedAdaptivePlayback) {
+            ExperimentState.hasStartedAdaptivePlayback = true;
+            await fetchPlaylistForEmotion(emotion, 'system', { autoPlayFirst: true });
+            return;
+        }
+
+        // If emotion changed, refresh the playlist UI only (no auto-play).
+        if (previousEmotion !== emotion) {
+            console.log(`Emotion changed from ${previousEmotion} to ${emotion} - updating playlist`);
+            
+            // Show visual feedback for emotion change
+            const indicator = document.getElementById('change-indicator');
+            if (indicator) {
+                indicator.className = 'change-indicator system-change';
+                document.getElementById('change-icon').textContent = '🎭';
+                document.getElementById('change-text').textContent = `Mood changed: ${emotion}`;
+                indicator.style.display = 'flex';
+                setTimeout(() => { indicator.style.display = 'none'; }, 3000);
+            }
+            
+            await fetchPlaylistForEmotion(emotion, 'system', { autoPlayFirst: false });
         }
         return;
     }
@@ -782,11 +808,15 @@ async function advanceAdaptiveSong(reason) {
         return;
     }
 
-    await fetchPlaylistForEmotion(meanEmotion, 'system');
+    // End-of-track decision point: now it is allowed to start the next song.
+    await fetchPlaylistForEmotion(meanEmotion, 'system', { autoPlayFirst: true });
 }
 
 function startPlaybackMonitor() {
     if (ExperimentState.playbackMonitor) return;
+    if (ExperimentState.lastPlaybackProgressMs === undefined) {
+        ExperimentState.lastPlaybackProgressMs = null;
+    }
     ExperimentState.playbackMonitor = setInterval(async () => {
         if (ExperimentState.currentCondition !== 'adaptive') return;
         if (!ExperimentState.isPlaying) return;
@@ -799,11 +829,18 @@ function startPlaybackMonitor() {
             const pb = data.playback;
             if (!pb) return;
 
-            // Detect end-of-track and advance just before it finishes
-            if (pb.is_playing && typeof pb.progress_ms === 'number' && typeof pb.duration_ms === 'number') {
-                const remaining = pb.duration_ms - pb.progress_ms;
-                ExperimentState.currentSpotifyUri = pb.uri || ExperimentState.currentSpotifyUri;
-                if (remaining <= 1200) {
+            // RQ rule: do not switch mid-track.
+            // We only advance AFTER the current track ends / transitions.
+            if (typeof pb.progress_ms === 'number') {
+                const last = ExperimentState.lastPlaybackProgressMs;
+                ExperimentState.lastPlaybackProgressMs = pb.progress_ms;
+
+                // When Spotify transitions to next track, progress resets and/or uri changes.
+                const uriChanged = pb.uri && ExperimentState.currentSpotifyUri && pb.uri !== ExperimentState.currentSpotifyUri;
+                const progressReset = typeof last === 'number' && pb.progress_ms < last;
+
+                if (uriChanged || progressReset || pb.is_playing === false) {
+                    ExperimentState.currentSpotifyUri = pb.uri || ExperimentState.currentSpotifyUri;
                     await advanceAdaptiveSong('track_end');
                 }
             }
@@ -933,14 +970,14 @@ async function detectAndUpdateEmotion() {
 
 // ==================== PLAYLIST FUNCTIONS ====================
 
-async function fetchPlaylistForEmotion(emotion, source) {
+async function fetchPlaylistForEmotion(emotion, source, options = {}) {
     console.log('fetchPlaylistForEmotion called:', emotion, source);
     try {
         const playlistEl = document.getElementById('playlist');
         if (playlistEl) {
-            playlistEl.innerHTML = '<p class="placeholder-text">Loading songs…</p>';
+            playlistEl.innerHTML = '<p class="placeholder-text">🎵 Loading songs for ' + emotion + '...</p>';
         }
-        const response = await fetch(`/api/recommendations/${emotion}?n=20`);
+        const response = await fetch(`/api/recommendations/${emotion}?n=all`);
         console.log('Response status:', response.status);
         if (!response.ok) {
             const text = await response.text();
@@ -951,6 +988,11 @@ async function fetchPlaylistForEmotion(emotion, source) {
         
         if (data.songs && data.songs.length > 0) {
             ExperimentState.currentPlaylist = data.songs;
+            // If we’re refreshing the playlist while a track is playing, don’t highlight any list item.
+            if (ExperimentState.currentCondition === 'adaptive' && source === 'system' && options.autoPlayFirst === false) {
+                ExperimentState.currentTrackIndex = -1;
+            }
+
             renderPlaylist(data.songs);
             console.log('Playlist rendered with', data.songs.length, 'songs');
             
@@ -960,9 +1002,10 @@ async function fetchPlaylistForEmotion(emotion, source) {
                 song_count: data.songs.length
             });
             
-            // Auto-select first track if system-initiated
-            if (source === 'system') {
-                await selectTrack(0, 'system');
+            const autoPlayFirst = options.autoPlayFirst === true || (source !== 'system');
+            if (autoPlayFirst) {
+                await selectTrack(0, source);
+                console.log('Auto-playing first track');
             }
         } else {
             console.warn('No songs in response');
@@ -990,7 +1033,7 @@ function renderPlaylist(songs) {
     
     playlistEl.innerHTML = songs.map((song, index) => `
         <div class="playlist-item ${index === ExperimentState.currentTrackIndex ? 'playing' : ''}" 
-             onclick="selectTrack(${index}, 'user')">
+             data-index="${index}">
             <span class="track-number">${index + 1}</span>
             <div class="track-details">
                 <div class="track-title">${song.track_name}</div>
@@ -998,6 +1041,14 @@ function renderPlaylist(songs) {
             </div>
         </div>
     `).join('');
+    
+    // Add click event listeners to all playlist items
+    document.querySelectorAll('.playlist-item').forEach(item => {
+        item.addEventListener('click', async function() {
+            const index = parseInt(this.dataset.index);
+            await selectTrack(index, 'user');
+        });
+    });
 }
 
 async function selectTrack(index, source) {
@@ -1071,11 +1122,18 @@ function showChangeIndicator(source) {
 function updateAudioFeatures(track) {
     const valence = track.valence || 0.5;
     const energy = track.energy || 0.5;
+
+    // Valence/Energy UI may be removed; guard to avoid breaking playback.
+    const valenceBar = document.getElementById('valence-bar');
+    const valenceValue = document.getElementById('valence-value');
+    const energyBar = document.getElementById('energy-bar');
+    const energyValue = document.getElementById('energy-value');
+    if (!valenceBar || !valenceValue || !energyBar || !energyValue) return;
     
-    document.getElementById('valence-bar').style.width = `${valence * 100}%`;
-    document.getElementById('valence-value').textContent = valence.toFixed(2);
-    document.getElementById('energy-bar').style.width = `${energy * 100}%`;
-    document.getElementById('energy-value').textContent = energy.toFixed(2);
+    valenceBar.style.width = `${valence * 100}%`;
+    valenceValue.textContent = valence.toFixed(2);
+    energyBar.style.width = `${energy * 100}%`;
+    energyValue.textContent = energy.toFixed(2);
 }
 
 async function playTrackOnSpotify(track) {
@@ -1124,6 +1182,11 @@ async function playTrackOnSpotify(track) {
                 const text = await playResp.text();
                 throw new Error(`Spotify play failed: ${playResp.status} ${text}`);
             }
+
+            const playData = await playResp.json().catch(() => ({}));
+            if (!playData.success) {
+                throw new Error(playData.error || 'Spotify play failed');
+            }
             
             ExperimentState.isPlaying = true;
             // Update previous URI after successful playback start
@@ -1144,6 +1207,10 @@ async function playTrackOnSpotify(track) {
 // ==================== PLAYER CONTROLS ====================
 
 async function togglePlay() {
+    const btn = document.getElementById('play-btn');
+    if (btn.disabled) return;
+    btn.disabled = true;
+    
     const action = ExperimentState.isPlaying ? 'pause' : 'resume';
     
     await logAction('play_pause', 'user', { action });
@@ -1159,21 +1226,37 @@ async function togglePlay() {
         updatePlayButton();
     } catch (error) {
         console.error('Playback control error:', error);
+    } finally {
+        const btn = document.getElementById('play-btn');
+        if (btn) btn.disabled = false;
     }
 }
 
 async function previousTrack() {
-    await logAction('prev_track', 'user', { current_index: ExperimentState.currentTrackIndex });
+    // Prevent double-clicks
+    if (ExperimentState.isChangingTrack) return;
+    ExperimentState.isChangingTrack = true;
     
-    if (ExperimentState.currentTrackIndex > 0) {
-        await selectTrack(ExperimentState.currentTrackIndex - 1, 'user');
-    } else if (ExperimentState.currentPlaylist.length > 0) {
-        await selectTrack(ExperimentState.currentPlaylist.length - 1, 'user');
+    try {
+        await logAction('prev_track', 'user', { current_index: ExperimentState.currentTrackIndex });
+        
+        if (ExperimentState.currentTrackIndex > 0) {
+            await selectTrack(ExperimentState.currentTrackIndex - 1, 'user');
+        } else if (ExperimentState.currentPlaylist.length > 0) {
+            await selectTrack(ExperimentState.currentPlaylist.length - 1, 'user');
+        }
+    } finally {
+        ExperimentState.isChangingTrack = false;
     }
 }
 
 async function nextTrack() {
-    await logAction('next_track', 'user', { current_index: ExperimentState.currentTrackIndex });
+    // Prevent double-clicks
+    if (ExperimentState.isChangingTrack) return;
+    ExperimentState.isChangingTrack = true;
+    
+    try {
+        await logAction('next_track', 'user', { current_index: ExperimentState.currentTrackIndex });
     
     // This counts as a skip
     await logAction('skip', 'user', { 
@@ -1184,13 +1267,17 @@ async function nextTrack() {
     // Adaptive mode: next should select following song based on mean emotion so far
     if (ExperimentState.currentCondition === 'adaptive') {
         await advanceAdaptiveSong('user_next');
+        ExperimentState.isChangingTrack = false;
         return;
     }
     
-    if (ExperimentState.currentTrackIndex < ExperimentState.currentPlaylist.length - 1) {
-        await selectTrack(ExperimentState.currentTrackIndex + 1, 'user');
-    } else if (ExperimentState.currentPlaylist.length > 0) {
-        await selectTrack(0, 'user');
+        if (ExperimentState.currentTrackIndex < ExperimentState.currentPlaylist.length - 1) {
+            await selectTrack(ExperimentState.currentTrackIndex + 1, 'user');
+        } else if (ExperimentState.currentPlaylist.length > 0) {
+            await selectTrack(0, 'user');
+        }
+    } finally {
+        ExperimentState.isChangingTrack = false;
     }
 }
 
@@ -1216,9 +1303,14 @@ function updatePlayButton() {
 // ==================== QUESTIONNAIRE ====================
 
 function showQuestionnaire() {
+    // Show/hide the correct questionnaire based on condition
+    const isManual = ExperimentState.currentCondition === 'manual';
+    document.getElementById('sus-questionnaire-manual').style.display = isManual ? 'block' : 'none';
+    document.getElementById('sus-questionnaire-adaptive').style.display = isManual ? 'none' : 'block';
+    
     document.getElementById('questionnaire-modal').style.display = 'flex';
     document.getElementById('questionnaire-title').textContent = 
-        `Feedback: ${ExperimentState.currentCondition === 'manual' ? 'Manual Selection' : 'Emotion-Adaptive'} Mode`;
+        `Feedback: ${isManual ? 'Manual Selection' : 'Emotion-Adaptive'} Mode`;
 }
 
 async function submitQuestionnaire() {
@@ -1233,8 +1325,8 @@ async function submitQuestionnaire() {
         }
     }
     
-    // Emotion fit questions
-    for (let i = 1; i <= 3; i++) {
+    // Emotion fit questions (now 5 items)
+    for (let i = 1; i <= 5; i++) {
         const selected = document.querySelector(`input[name="fit_${i}"]:checked`);
         if (selected) {
             responses[`fit_${i}`] = selected.value;

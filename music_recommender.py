@@ -49,7 +49,8 @@ class MusicRecommender:
                     f"Please ensure the Spotify dataset CSV is placed in the correct location."
                 )
             
-            self.df = pd.read_csv(self.dataset_path)
+            # Read with explicit quoting to handle commas in artist names
+            self.df = pd.read_csv(self.dataset_path, quoting=1, escapechar=None)
             self._preprocess_dataset()
             self.is_loaded = True
             print(f"Loaded {len(self.df)} tracks from dataset")
@@ -91,12 +92,14 @@ class MusicRecommender:
         for col in ['valence', 'energy']:
             self.df[col] = pd.to_numeric(self.df[col], errors='coerce')
         
-        # Remove rows with missing/invalid values in required columns
+        # Remove rows with missing/invalid values OR values out of reasonable range (0-100)
         self.df = self.df.dropna(subset=self.REQUIRED_COLUMNS)
-        
-        # Normalize valence and energy to 0-1 range if needed
         for col in ['valence', 'energy']:
-            if self.df[col].max() > 1:
+            self.df = self.df[(self.df[col] >= 0) & (self.df[col] <= 100)]
+        
+        # Normalize valence and energy to 0-1 range if needed (check median to avoid outliers)
+        for col in ['valence', 'energy']:
+            if self.df[col].median() > 1:
                 self.df[col] = self.df[col] / 100.0
         
         # Convert tempo to numeric if present
@@ -116,7 +119,7 @@ class MusicRecommender:
         
         Args:
             emotion: Detected emotion string (happy, sad, neutral, etc.)
-            n: Number of songs to return
+            n: Number of songs to return (None for all songs)
             
         Returns:
             list: List of song dictionaries with track info and audio features
@@ -128,7 +131,7 @@ class MusicRecommender:
         emotion_lower = emotion.lower()
         mapping = EMOTION_MUSIC_MAPPING.get(emotion_lower, EMOTION_MUSIC_MAPPING['neutral'])
         
-        # Filter songs by valence and energy ranges
+        # Filter songs by valence and energy ranges (strict matching)
         filtered = self.df[
             (self.df['valence'] >= mapping['valence_min']) &
             (self.df['valence'] <= mapping['valence_max']) &
@@ -136,8 +139,8 @@ class MusicRecommender:
             (self.df['energy'] <= mapping['energy_max'])
         ]
         
-        # If not enough songs found, relax the criteria
-        if len(filtered) < n:
+        # Only relax criteria if requesting specific number and not enough songs
+        if n is not None and len(filtered) < n:
             # Expand the search range
             valence_center = (mapping['valence_min'] + mapping['valence_max']) / 2
             energy_center = (mapping['energy_min'] + mapping['energy_max']) / 2
@@ -149,8 +152,8 @@ class MusicRecommender:
             )
             filtered = self.df.nsmallest(n * 2, 'distance')
         
-        # Sample n songs from the filtered results
-        if len(filtered) >= n:
+        # Sample n songs from the filtered results (or all if n is None)
+        if n is not None and len(filtered) >= n:
             selected = filtered.sample(n=n)
         else:
             selected = filtered
