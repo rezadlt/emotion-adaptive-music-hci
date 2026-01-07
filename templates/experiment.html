@@ -119,6 +119,11 @@
                     <div class="selected-mood">
                         <span>Current: </span><strong id="manual-mood-display">None</strong>
                     </div>
+
+                    <div id="camera-fallback-notice" class="camera-fallback" style="display: none;">
+                        <div class="camera-fallback-text">⚠️ Face not detected. You can select your mood manually, or try the camera again.</div>
+                        <button id="refresh-camera-btn" class="camera-refresh-btn" type="button">Refresh camera</button>
+                    </div>
                 </div>
 
                 <!-- Adaptive Mode: Webcam & Emotion Detection -->
@@ -153,6 +158,7 @@
                     <div class="track-info">
                         <h3 id="track-name">No track playing</h3>
                         <p id="artist-name">Select a mood to begin</p>
+                        <p class="track-mood">Mood: <strong id="track-mood-label">—</strong></p>
                     </div>
                     
                     <!-- Change indicator: shows if system or user changed the song -->
