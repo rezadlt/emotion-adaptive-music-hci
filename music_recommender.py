@@ -178,6 +178,58 @@ class MusicRecommender:
             songs.append(song)
         
         return songs
+    
+    def get_all_songs_with_emotions(self, n=None):
+        """
+        Get all songs from dataset with their predicted emotion labels.
+        
+        Args:
+            n: Maximum number of songs to return (None for all)
+            
+        Returns:
+            list: List of song dictionaries with emotion labels
+        """
+        if not self.is_loaded:
+            self.load_dataset()
+        
+        # Sample songs
+        if n is None:
+            selected = self.df.sample(frac=1)  # Shuffle all
+        else:
+            selected = self.df.sample(n=min(n, len(self.df)))
+        
+        # Assign emotion label to each song based on its features
+        songs = []
+        for _, row in selected.iterrows():
+            valence = row['valence']
+            energy = row['energy']
+            
+            # Find best matching emotion
+            best_emotion = 'neutral'
+            best_score = float('inf')
+            
+            for emotion, mapping in EMOTION_MUSIC_MAPPING.items():
+                v_center = (mapping['valence_min'] + mapping['valence_max']) / 2
+                e_center = (mapping['energy_min'] + mapping['energy_max']) / 2
+                distance = np.sqrt((valence - v_center)**2 + (energy - e_center)**2)
+                
+                if distance < best_score:
+                    best_score = distance
+                    best_emotion = emotion
+            
+            song = {
+                'track_name': row.get('track_name', 'Unknown'),
+                'artist_name': row.get('artist_name', 'Unknown Artist'),
+                'valence': round(row['valence'], 3),
+                'energy': round(row['energy'], 3),
+                'tempo': row.get('tempo', 120),
+                'emotion': best_emotion
+            }
+            if 'track_id' in row:
+                song['track_id'] = row['track_id']
+            songs.append(song)
+        
+        return songs
 
     def search_tracks(self, query: str, limit: int = 100):
         """Search the loaded dataset by track name or artist name.

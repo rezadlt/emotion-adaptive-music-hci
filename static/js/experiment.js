@@ -502,31 +502,8 @@ async function endCondition() {
 }
 
 function startTimer() {
-    const timerEl = document.getElementById('session-timer');
-    // Each condition gets half the total session duration (counterbalanced design)
-    let remainingSeconds = (ExperimentState.sessionDuration * 60) / 2;
-    console.log('Timer started for', ExperimentState.sessionDuration, 'minutes total, each condition gets', remainingSeconds / 60, 'minutes');
-    
-    ExperimentState.timerInterval = setInterval(() => {
-        remainingSeconds--;
-        
-        const minutes = Math.floor(remainingSeconds / 60);
-        const seconds = remainingSeconds % 60;
-        timerEl.textContent = `${minutes}:${seconds.toString().padStart(2, '0')}`;
-        
-        // Visual warnings
-        if (remainingSeconds <= 60) {
-            timerEl.className = 'timer-value critical';
-        } else if (remainingSeconds <= 120) {
-            timerEl.className = 'timer-value warning';
-        }
-        
-        // Time's up
-        if (remainingSeconds <= 0) {
-            console.log('Timer expired, ending condition');
-            endCondition();
-        }
-    }, 1000);
+    // Use time-based countdown (10 minutes per condition)
+    startConditionTimer();
 }
 
 function startConditionTimer() {
@@ -865,21 +842,19 @@ async function updateEmotionUI(emotion, confidence) {
             return;
         }
 
-        // If emotion changed, refresh the playlist UI only (no auto-play).
+        // If emotion changed, just update the UI label - do NOT refresh playlist mid-song
         if (previousEmotion !== emotion) {
-            console.log(`Emotion changed from ${previousEmotion} to ${emotion} - updating playlist`);
+            console.log(`Emotion changed from ${previousEmotion} to ${emotion} - updating label only`);
             
-            // Show visual feedback for emotion change
+            // Show visual feedback for emotion change (but don't interrupt playback)
             const indicator = document.getElementById('change-indicator');
             if (indicator) {
                 indicator.className = 'change-indicator system-change';
                 document.getElementById('change-icon').textContent = '🎭';
-                document.getElementById('change-text').textContent = `Mood changed: ${emotion}`;
+                document.getElementById('change-text').textContent = `Mood: ${emotion}`;
                 indicator.style.display = 'flex';
-                setTimeout(() => { indicator.style.display = 'none'; }, 3000);
+                setTimeout(() => { indicator.style.display = 'none'; }, 2000);
             }
-            
-            await fetchPlaylistForEmotion(emotion, 'system', { autoPlayFirst: false });
         }
         return;
     }
@@ -923,13 +898,6 @@ function computeMeanEmotion() {
 }
 
 async function advanceAdaptiveSong(reason) {
-    // Debounce rapid triggers (polling + user press)
-    const now = Date.now();
-    if (now - ExperimentState.lastAutoAdvanceAtMs < ExperimentState.autoAdvanceCooldownMs) {
-        return;
-    }
-    ExperimentState.lastAutoAdvanceAtMs = now;
-
     const meanEmotion = computeMeanEmotion();
     await logAction('track_emotion_mean', 'system', {
         reason,
@@ -945,13 +913,38 @@ async function advanceAdaptiveSong(reason) {
     await fetchPlaylistForEmotion(meanEmotion, 'system', { autoPlayFirst: true });
 }
 
+async function advanceManualSong() {
+    // Manual mode: simply advance to next song in playlist
+    console.log('Manual mode: auto-advancing to next song');
+    console.log('Current index:', ExperimentState.currentTrackIndex, 'Playlist length:', ExperimentState.currentPlaylist.length);
+    
+    // Prevent rapid repeated calls
+    const now = Date.now();
+    if (now - ExperimentState.lastAutoAdvanceAtMs < 2000) {
+        console.log('Skipping manual advance (too soon)');
+        return;
+    }
+    ExperimentState.lastAutoAdvanceAtMs = now;
+    
+    if (ExperimentState.currentPlaylist.length === 0) {
+        console.warn('No playlist available for manual advance');
+        return;
+    }
+    
+    if (ExperimentState.currentTrackIndex < ExperimentState.currentPlaylist.length - 1) {
+        console.log('Advancing to next track:', ExperimentState.currentTrackIndex + 1);
+        await selectTrack(ExperimentState.currentTrackIndex + 1, 'system');
+    } else {
+        // Reached end of playlist - loop back to start
+        console.log('Reached end of playlist, looping to start');
+        await selectTrack(0, 'system');
+    }
+}
+
 function startPlaybackMonitor() {
     if (ExperimentState.playbackMonitor) return;
     ExperimentState.playbackMonitor = setInterval(async () => {
-        if (ExperimentState.currentCondition !== 'adaptive') return;
         if (!ExperimentState.isPlaying) return;
-        // Do not depend on playlist index: during adaptive playback we may refresh
-        // the playlist UI (mood change) without changing the current song.
 
         try {
             const resp = await fetch('/api/spotify/playback');
@@ -959,62 +952,55 @@ function startPlaybackMonitor() {
             const data = await resp.json();
             const pb = data.playback;
 
-            // Spotify may return null right after a track ends.
+            // No playback data means track might have ended
             if (!pb) {
                 ExperimentState.consecutiveNullPlayback += 1;
-
-                // If we were near the end (or expecting end) and playback disappears, advance.
-                const lastRemaining = ExperimentState.lastPlaybackRemainingMs;
-                const wasPlaying = ExperimentState.lastPlaybackIsPlaying === true;
-                const nearEnd = typeof lastRemaining === 'number' && lastRemaining <= 4000;
-
-                if ((ExperimentState.pendingTrackEnd && wasPlaying) || (wasPlaying && nearEnd && ExperimentState.consecutiveNullPlayback >= 2)) {
-                    ExperimentState.pendingTrackEnd = false;
+                const wasNearEnd = ExperimentState.lastPlaybackRemainingMs && ExperimentState.lastPlaybackRemainingMs <= 5000;
+                
+                // If we saw the track was near end and now playback is null, song ended
+                if (wasNearEnd && ExperimentState.consecutiveNullPlayback >= 2) {
+                    console.log('Natural track end detected (null playback after near end)');
                     ExperimentState.consecutiveNullPlayback = 0;
-                    await advanceAdaptiveSong('track_end');
+                    
+                    if (ExperimentState.currentCondition === 'adaptive') {
+                        await advanceAdaptiveSong('track_end_natural');
+                    } else if (ExperimentState.currentCondition === 'manual') {
+                        await advanceManualSong();
+                    }
                 }
                 return;
             }
 
             ExperimentState.consecutiveNullPlayback = 0;
 
-            // RQ rule: do not switch mid-track.
-            // We only advance AFTER the current track ends / transitions.
             const progress = pb.progress_ms;
             const duration = pb.duration_ms;
             const isPlaying = pb.is_playing;
             const uri = pb.uri;
 
-            if (typeof progress === 'number') {
-                const lastProgress = ExperimentState.lastPlaybackProgressMs;
+            // Update tracking state
+            if (typeof progress === 'number' && typeof duration === 'number') {
                 ExperimentState.lastPlaybackProgressMs = progress;
-                ExperimentState.lastPlaybackDurationMs = typeof duration === 'number' ? duration : ExperimentState.lastPlaybackDurationMs;
+                ExperimentState.lastPlaybackDurationMs = duration;
+                ExperimentState.lastPlaybackRemainingMs = duration - progress;
                 ExperimentState.lastPlaybackIsPlaying = isPlaying;
-                ExperimentState.lastPlaybackUri = uri || ExperimentState.lastPlaybackUri;
+                ExperimentState.lastPlaybackUri = uri;
 
-                // Track remaining time to avoid advancing on pauses.
-                if (typeof duration === 'number') {
-                    ExperimentState.lastPlaybackRemainingMs = duration - progress;
-                }
-
-                // If we're close to the end, arm the "pending end" flag.
-                const remaining = typeof duration === 'number' ? (duration - progress) : null;
-                if (typeof remaining === 'number' && remaining <= 2500) {
-                    ExperimentState.pendingTrackEnd = true;
-                }
-
-                // When Spotify transitions to next track, progress resets and/or uri changes.
-                const uriChanged = uri && ExperimentState.currentSpotifyUri && uri !== ExperimentState.currentSpotifyUri;
-                const progressReset = typeof lastProgress === 'number' && progress < lastProgress;
-                const nearEnd = typeof remaining === 'number' && remaining <= 4000;
-
-                // Only treat "not playing" as track end if we were near the end (otherwise it's likely a pause).
-                const endedOrTransitioned = uriChanged || progressReset || (isPlaying === false && (ExperimentState.pendingTrackEnd || nearEnd));
-
-                if (endedOrTransitioned) {
-                    ExperimentState.pendingTrackEnd = false;
-                    ExperimentState.currentSpotifyUri = uri || ExperimentState.currentSpotifyUri;
-                    await advanceAdaptiveSong('track_end');
+                // If track is not playing and was very close to the end, it finished naturally
+                const nearEnd = ExperimentState.lastPlaybackRemainingMs <= 3000;
+                if (!isPlaying && nearEnd) {
+                    console.log('Natural track end detected (not playing + near end)', {
+                        condition: ExperimentState.currentCondition,
+                        remaining: ExperimentState.lastPlaybackRemainingMs,
+                        progress,
+                        duration
+                    });
+                    
+                    if (ExperimentState.currentCondition === 'adaptive') {
+                        await advanceAdaptiveSong('track_end_natural');
+                    } else if (ExperimentState.currentCondition === 'manual') {
+                        await advanceManualSong();
+                    }
                 }
             }
         } catch (e) {
@@ -1131,39 +1117,46 @@ async function fetchPlaylistForEmotion(emotion, source, options = {}) {
     const playlistEl = document.getElementById('playlist');
     try {
         if (playlistEl) {
-            playlistEl.innerHTML = '<p class="placeholder-text">🎵 Loading songs for ' + emotion + '...</p>';
+            playlistEl.innerHTML = '<p class="placeholder-text">🎵 Loading songs...</p>';
         }
-        const response = await fetch(`/api/recommendations/${emotion}?n=all`);
-        console.log('Response status:', response.status);
-        if (!response.ok) {
-            const text = await response.text();
-            throw new Error(`Recommendations failed: ${response.status} ${text}`);
+        
+        let response, data;
+        
+        // Different behavior for manual vs adaptive mode
+        if (ExperimentState.currentCondition === 'manual') {
+            // Manual mode: fetch only songs for the selected emotion
+            response = await fetch(`/api/recommendations/${emotion}?n=all`);
+            console.log('Manual mode - Response status:', response.status);
+            if (!response.ok) {
+                const text = await response.text();
+                throw new Error(`Recommendations failed: ${response.status} ${text}`);
+            }
+            data = await response.json();
+        } else {
+            // Adaptive mode: fetch ALL songs from all emotions so user has full choice
+            response = await fetch(`/api/recommendations/all?n=all`);
+            console.log('Adaptive mode - Response status:', response.status);
+            if (!response.ok) {
+                const text = await response.text();
+                throw new Error(`Recommendations failed: ${response.status} ${text}`);
+            }
+            data = await response.json();
         }
-        const data = await response.json();
+        
         console.log('Received data:', data);
         
         if (data.songs && data.songs.length > 0) {
             // Filter out already-played songs (no repeats)
             const unplayedSongs = data.songs.filter(s => !isTrackAlreadyPlayed(s));
             ExperimentState.currentPlaylist = unplayedSongs.length > 0 ? unplayedSongs : data.songs;
-            
-            // If we're refreshing the playlist while a track is playing, don't highlight any list item.
-            if (ExperimentState.currentCondition === 'adaptive' && source === 'system' && options.autoPlayFirst === false) {
-                ExperimentState.currentTrackIndex = -1;
-            }
 
-            // Live mood label: playlist mood is the emotion used to fetch
+            // Store current emotion for highlighting in adaptive mode
             ExperimentState.currentPlaylistMood = emotion;
-            // Only clear the track mood if we're about to start a new track.
-            // If adaptive mode is refreshing the playlist mid-track (autoPlayFirst=false), keep the current track mood stable.
-            const isMidTrackRefresh = (ExperimentState.currentCondition === 'adaptive' && source === 'system' && options.autoPlayFirst === false);
-            if (!isMidTrackRefresh) {
-                ExperimentState.currentTrackMood = null;
-            }
+            ExperimentState.currentTrackMood = null;
             updateTrackMoodUI();
 
-            renderPlaylist(ExperimentState.currentPlaylist);
-            console.log('Playlist rendered with', ExperimentState.currentPlaylist.length, 'songs (filtered from', data.songs.length, ')');
+            renderPlaylist(ExperimentState.currentPlaylist, emotion);
+            console.log('Playlist rendered with', ExperimentState.currentPlaylist.length, 'songs');
             
             // Log playlist update
             await logAction('playlist_update', source, {
@@ -1172,12 +1165,17 @@ async function fetchPlaylistForEmotion(emotion, source, options = {}) {
             });
             
             // MANUAL MODE: never auto-play; user must click a song
-            // ADAPTIVE MODE: auto-play first track when requested
+            // ADAPTIVE MODE: auto-play first matching emotion song when requested
             const isManual = ExperimentState.currentCondition === 'manual';
-            const autoPlayFirst = !isManual && (options.autoPlayFirst === true || source !== 'system');
+            const autoPlayFirst = !isManual && (options.autoPlayFirst === true);
             if (autoPlayFirst) {
-                await selectTrack(0, source);
-                console.log('Auto-playing first track');
+                // Find first song matching the current emotion
+                const matchingIndex = ExperimentState.currentPlaylist.findIndex(s => 
+                    s.emotion && s.emotion.toLowerCase() === emotion.toLowerCase()
+                );
+                const indexToPlay = matchingIndex >= 0 ? matchingIndex : 0;
+                await selectTrack(indexToPlay, source);
+                console.log('Auto-playing track at index', indexToPlay);
             }
         } else {
             console.warn('No songs in response');
@@ -1186,7 +1184,7 @@ async function fetchPlaylistForEmotion(emotion, source, options = {}) {
             ExperimentState.currentPlaylistMood = null;
             updateTrackMoodUI();
             if (playlistEl) {
-                playlistEl.innerHTML = `<p class="placeholder-text">No songs found for "${emotion}"</p>`;
+                playlistEl.innerHTML = `<p class="placeholder-text">No songs available</p>`;
             }
         }
     } catch (error) {
@@ -1197,7 +1195,7 @@ async function fetchPlaylistForEmotion(emotion, source, options = {}) {
     }
 }
 
-function renderPlaylist(songs) {
+function renderPlaylist(songs, currentEmotion = null) {
     const playlistEl = document.getElementById('playlist');
     
     if (!songs || songs.length === 0) {
@@ -1205,16 +1203,31 @@ function renderPlaylist(songs) {
         return;
     }
     
-    playlistEl.innerHTML = songs.map((song, index) => `
-        <div class="playlist-item ${index === ExperimentState.currentTrackIndex ? 'playing' : ''}" 
+    // In adaptive mode, highlight songs matching the current detected emotion
+    const isAdaptive = ExperimentState.currentCondition === 'adaptive';
+    
+    playlistEl.innerHTML = songs.map((song, index) => {
+        const isPlaying = index === ExperimentState.currentTrackIndex;
+        const songEmotion = song.emotion ? song.emotion.toLowerCase() : null;
+        const matchesEmotion = isAdaptive && currentEmotion && songEmotion === currentEmotion.toLowerCase();
+        
+        let itemClass = 'playlist-item';
+        if (isPlaying) itemClass += ' playing';
+        if (matchesEmotion) itemClass += ' emotion-match';
+        
+        const emotionBadge = matchesEmotion ? ' <span class="emotion-badge">⭐</span>' : '';
+        
+        return `
+        <div class="${itemClass}" 
              data-index="${index}">
             <span class="track-number">${index + 1}</span>
             <div class="track-details">
-                <div class="track-title">${song.track_name}</div>
+                <div class="track-title">${song.track_name}${emotionBadge}</div>
                 <div class="track-artist">${song.artist_name}</div>
             </div>
         </div>
-    `).join('');
+    `;
+    }).join('');
     
     // Add click event listeners to all playlist items
     document.querySelectorAll('.playlist-item').forEach(item => {
@@ -1238,6 +1251,11 @@ async function selectTrack(index, source) {
 
     // Mark this track as played (for no-repeat filtering)
     markTrackAsPlayed(track);
+    
+    // Reset debounce timer and track-end detection to prevent immediate auto-advance
+    ExperimentState.lastAutoAdvanceAtMs = Date.now();
+    ExperimentState.pendingTrackEnd = false;
+    ExperimentState.consecutiveNullPlayback = 0;
     
     // Log action
     const actionType = source === 'system' ? 'system_song_change' : 'song_select';
@@ -1267,8 +1285,13 @@ async function selectTrack(index, source) {
     // Adaptive mode: start per-track emotion window (seed with latest detection)
     if (ExperimentState.currentCondition === 'adaptive') {
         initTrackEmotionWindow(ExperimentState.lastDetectedEmotion, ExperimentState.lastDetectedConfidence);
-        startPlaybackMonitor();
     }
+    
+    // Update current URI BEFORE playing to prevent playback monitor from detecting false transition
+    ExperimentState.currentSpotifyUri = track.uri;
+    
+    // Start playback monitor for both modes (handles auto-advance)
+    startPlaybackMonitor();
     
     // Play on Spotify
     await playTrackOnSpotify(track);
@@ -1432,24 +1455,23 @@ async function nextTrack() {
     
     try {
         await logAction('next_track', 'user', { current_index: ExperimentState.currentTrackIndex });
-    
-    // This counts as a skip
-    await logAction('skip', 'user', { 
-        skipped_track: getCurrentSongName(),
-        skipped_index: ExperimentState.currentTrackIndex
-    });
+        
+        // This counts as a skip
+        await logAction('skip', 'user', { 
+            skipped_track: getCurrentSongName(),
+            skipped_index: ExperimentState.currentTrackIndex
+        });
 
-    // Adaptive mode: next should select following song based on mean emotion so far
-    if (ExperimentState.currentCondition === 'adaptive') {
-        await advanceAdaptiveSong('user_next');
-        ExperimentState.isChangingTrack = false;
-        return;
-    }
-    
-        if (ExperimentState.currentTrackIndex < ExperimentState.currentPlaylist.length - 1) {
-            await selectTrack(ExperimentState.currentTrackIndex + 1, 'user');
-        } else if (ExperimentState.currentPlaylist.length > 0) {
-            await selectTrack(0, 'user');
+        // Adaptive mode: advance based on collected emotion samples
+        if (ExperimentState.currentCondition === 'adaptive') {
+            await advanceAdaptiveSong('user_next');
+        } else {
+            // Manual mode: cycle through playlist
+            if (ExperimentState.currentTrackIndex < ExperimentState.currentPlaylist.length - 1) {
+                await selectTrack(ExperimentState.currentTrackIndex + 1, 'user');
+            } else if (ExperimentState.currentPlaylist.length > 0) {
+                await selectTrack(0, 'user');
+            }
         }
     } finally {
         ExperimentState.isChangingTrack = false;
@@ -1540,9 +1562,8 @@ async function submitQuestionnaire() {
         // Show brief transition message
         alert(`First condition complete!\n\nNow starting: ${nextCondition === 'manual' ? 'Manual Selection' : 'Emotion-Adaptive'} mode.\n\nClick OK to continue.`);
         
-        // Reset timer display
-        document.getElementById('session-timer').textContent = 
-            `${ExperimentState.sessionDuration}:00`;
+        // Reset timer display to 10:00
+        document.getElementById('session-timer').textContent = '10:00';
         document.getElementById('session-timer').className = 'timer-value';
         
         // Reset playlist display
@@ -1555,7 +1576,8 @@ async function submitQuestionnaire() {
         await startCondition(nextCondition);
     } else {
         // Experiment complete
-        showCompletionScreen();
+        console.log('Experiment complete, showing completion screen');
+        await showCompletionScreen();
     }
 }
 

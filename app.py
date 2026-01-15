@@ -59,9 +59,15 @@ def index():
 
 @app.route('/api/recommendations/<emotion>')
 def get_recommendations(emotion):
-    """Get music recommendations for a specific emotion."""
+    """Get music recommendations for a specific emotion or all songs."""
     n_param = request.args.get('n', '5')
     n = None if n_param == 'all' else int(n_param)
+    
+    # Special endpoint to get all songs with emotion labels
+    if emotion.lower() == 'all':
+        songs = music_recommender.get_all_songs_with_emotions(n=n)
+        return jsonify({'emotion': 'all', 'songs': songs})
+    
     songs = music_recommender.get_songs_for_emotion(emotion, n=n)
     return jsonify({'emotion': emotion, 'songs': songs})
 

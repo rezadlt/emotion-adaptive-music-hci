@@ -31,17 +31,15 @@
                     </select>
                 </div>
                 
-                <div class="form-group">
-                    <label for="session-duration">Session Length (Total for both conditions):</label>
+                <!-- Session duration is fixed at 10 minutes per condition -->
+                <div class="form-group" style="display: none;">
                     <select id="session-duration">
-                        <option value="2">2 songs total (1 per condition)</option>
-                        <option value="4">4 songs total (2 per condition)</option>
-                        <option value="6">6 songs total (3 per condition)</option>
-                        <option value="8" selected>8 songs total (4 per condition)</option>
+                        <option value="10" selected>10 minutes per condition</option>
                     </select>
-                    <p style="font-size: 12px; color: #888; margin-top: 5px;">
-                        Each condition will be half the total songs
-                    </p>
+                </div>
+                
+                <div class="info-box" style="background: #e3f2fd; padding: 12px; border-radius: 6px; margin-bottom: 15px;">
+                    <p style="margin: 0; font-size: 14px;"><strong>📋 Session Info:</strong> You will experience two 10-minute conditions (20 minutes total). After each condition, you'll answer three brief questionnaires.</p>
                 </div>
                 
                 <div class="consent-box">
@@ -211,11 +209,11 @@
             
             <!-- Manual Condition SUS Questionnaire -->
             <div id="sus-questionnaire-manual" class="questionnaire-section" style="display:none;">
-                <h3>System Usability Feedback (Manual Selection)</h3>
+                <h3>System Usability Scale</h3>
                 <p class="scale-legend">1 = Strongly Disagree, 5 = Strongly Agree</p>
                 <div class="sus-questions">
                     <div class="question">
-                        <p>1. I enjoyed manually browsing and choosing music.</p>
+                        <p>1. I think that I would like to use this system frequently.</p>
                         <div class="likert-scale">
                             <label><input type="radio" name="sus_1" value="1"> 1</label>
                             <label><input type="radio" name="sus_1" value="2"> 2</label>
@@ -225,7 +223,7 @@
                         </div>
                     </div>
                     <div class="question">
-                        <p>2. The mood buttons helped me find the right music quickly.</p>
+                        <p>2. I found the system unnecessarily complex.</p>
                         <div class="likert-scale">
                             <label><input type="radio" name="sus_2" value="1"> 1</label>
                             <label><input type="radio" name="sus_2" value="2"> 2</label>
@@ -235,7 +233,7 @@
                         </div>
                     </div>
                     <div class="question">
-                        <p>3. It was easy to browse through the music options.</p>
+                        <p>3. I thought the system was easy to use.</p>
                         <div class="likert-scale">
                             <label><input type="radio" name="sus_3" value="1"> 1</label>
                             <label><input type="radio" name="sus_3" value="2"> 2</label>
@@ -245,7 +243,7 @@
                         </div>
                     </div>
                     <div class="question">
-                        <p>4. I felt in control of the music selection process.</p>
+                        <p>4. I think that I would need the support of a technical person to be able to use this system.</p>
                         <div class="likert-scale">
                             <label><input type="radio" name="sus_4" value="1"> 1</label>
                             <label><input type="radio" name="sus_4" value="2"> 2</label>
@@ -255,7 +253,7 @@
                         </div>
                     </div>
                     <div class="question">
-                        <p>5. All the music selection features worked well together.</p>
+                        <p>5. I found the various functions in this system were well integrated.</p>
                         <div class="likert-scale">
                             <label><input type="radio" name="sus_5" value="1"> 1</label>
                             <label><input type="radio" name="sus_5" value="2"> 2</label>
@@ -265,7 +263,7 @@
                         </div>
                     </div>
                     <div class="question">
-                        <p>6. The interface was clear and consistent.</p>
+                        <p>6. I thought there was too much inconsistency in this system.</p>
                         <div class="likert-scale">
                             <label><input type="radio" name="sus_6" value="1"> 1</label>
                             <label><input type="radio" name="sus_6" value="2"> 2</label>
@@ -275,7 +273,7 @@
                         </div>
                     </div>
                     <div class="question">
-                        <p>7. I could easily learn how to use the manual selection system.</p>
+                        <p>7. I would imagine that most people would learn to use this system very quickly.</p>
                         <div class="likert-scale">
                             <label><input type="radio" name="sus_7" value="1"> 1</label>
                             <label><input type="radio" name="sus_7" value="2"> 2</label>
@@ -285,7 +283,7 @@
                         </div>
                     </div>
                     <div class="question">
-                        <p>8. Selecting music manually felt smooth and natural.</p>
+                        <p>8. I found the system very cumbersome to use.</p>
                         <div class="likert-scale">
                             <label><input type="radio" name="sus_8" value="1"> 1</label>
                             <label><input type="radio" name="sus_8" value="2"> 2</label>
@@ -295,7 +293,7 @@
                         </div>
                     </div>
                     <div class="question">
-                        <p>9. I felt confident using the manual selection system.</p>
+                        <p>9. I felt very confident using the system.</p>
                         <div class="likert-scale">
                             <label><input type="radio" name="sus_9" value="1"> 1</label>
                             <label><input type="radio" name="sus_9" value="2"> 2</label>
@@ -305,7 +303,7 @@
                         </div>
                     </div>
                     <div class="question">
-                        <p>10. I could start using this system right away without instructions.</p>
+                        <p>10. I needed to learn a lot of things before I could get going with this system.</p>
                         <div class="likert-scale">
                             <label><input type="radio" name="sus_10" value="1"> 1</label>
                             <label><input type="radio" name="sus_10" value="2"> 2</label>
@@ -319,11 +317,11 @@
 
             <!-- Adaptive Condition SUS Questionnaire -->
             <div id="sus-questionnaire-adaptive" class="questionnaire-section" style="display:none;">
-                <h3>System Usability Feedback</h3>
+                <h3>System Usability Scale</h3>
                 <p class="scale-legend">1 = Strongly Disagree, 5 = Strongly Agree</p>
                 <div class="sus-questions">
                     <div class="question">
-                        <p>1. I would enjoy using this music system often.</p>
+                        <p>1. I think that I would like to use this system frequently.</p>
                         <div class="likert-scale">
                             <label><input type="radio" name="sus_1" value="1"> 1</label>
                             <label><input type="radio" name="sus_1" value="2"> 2</label>
@@ -333,7 +331,7 @@
                         </div>
                     </div>
                     <div class="question">
-                        <p>2. I felt comfortable and relaxed while using this system.</p>
+                        <p>2. I found the system unnecessarily complex.</p>
                         <div class="likert-scale">
                             <label><input type="radio" name="sus_2" value="1"> 1</label>
                             <label><input type="radio" name="sus_2" value="2"> 2</label>
@@ -343,7 +341,7 @@
                         </div>
                     </div>
                     <div class="question">
-                        <p>3. It was easy for me to figure out how to use this system.</p>
+                        <p>3. I thought the system was easy to use.</p>
                         <div class="likert-scale">
                             <label><input type="radio" name="sus_3" value="1"> 1</label>
                             <label><input type="radio" name="sus_3" value="2"> 2</label>
@@ -353,7 +351,7 @@
                         </div>
                     </div>
                     <div class="question">
-                        <p>4. I could use this system without needing help from anyone else.</p>
+                        <p>4. I think that I would need the support of a technical person to be able to use this system.</p>
                         <div class="likert-scale">
                             <label><input type="radio" name="sus_4" value="1"> 1</label>
                             <label><input type="radio" name="sus_4" value="2"> 2</label>
@@ -363,7 +361,7 @@
                         </div>
                     </div>
                     <div class="question">
-                        <p>5. All the features I needed worked well together.</p>
+                        <p>5. I found the various functions in this system were well integrated.</p>
                         <div class="likert-scale">
                             <label><input type="radio" name="sus_5" value="1"> 1</label>
                             <label><input type="radio" name="sus_5" value="2"> 2</label>
@@ -373,7 +371,7 @@
                         </div>
                     </div>
                     <div class="question">
-                        <p>6. I always knew what was happening in the system.</p>
+                        <p>6. I thought there was too much inconsistency in this system.</p>
                         <div class="likert-scale">
                             <label><input type="radio" name="sus_6" value="1"> 1</label>
                             <label><input type="radio" name="sus_6" value="2"> 2</label>
@@ -383,7 +381,7 @@
                         </div>
                     </div>
                     <div class="question">
-                        <p>7. I think most people could learn to use this system quickly.</p>
+                        <p>7. I would imagine that most people would learn to use this system very quickly.</p>
                         <div class="likert-scale">
                             <label><input type="radio" name="sus_7" value="1"> 1</label>
                             <label><input type="radio" name="sus_7" value="2"> 2</label>
@@ -393,7 +391,7 @@
                         </div>
                     </div>
                     <div class="question">
-                        <p>8. Using this system felt smooth and natural.</p>
+                        <p>8. I found the system very cumbersome to use.</p>
                         <div class="likert-scale">
                             <label><input type="radio" name="sus_8" value="1"> 1</label>
                             <label><input type="radio" name="sus_8" value="2"> 2</label>
@@ -403,7 +401,7 @@
                         </div>
                     </div>
                     <div class="question">
-                        <p>9. I felt confident using this music system.</p>
+                        <p>9. I felt very confident using the system.</p>
                         <div class="likert-scale">
                             <label><input type="radio" name="sus_9" value="1"> 1</label>
                             <label><input type="radio" name="sus_9" value="2"> 2</label>
@@ -413,7 +411,7 @@
                         </div>
                     </div>
                     <div class="question">
-                        <p>10. I could start using this system right away without much learning.</p>
+                        <p>10. I needed to learn a lot of things before I could get going with this system.</p>
                         <div class="likert-scale">
                             <label><input type="radio" name="sus_10" value="1"> 1</label>
                             <label><input type="radio" name="sus_10" value="2"> 2</label>
@@ -460,7 +458,7 @@
                     </div>
                 </div>
                 <div class="question">
-                    <p>4. The music helped me feel better or stay in a good mood.</p>
+                    <p>4. This system helps me to maintain my mood.</p>
                     <div class="likert-scale">
                         <label><input type="radio" name="fit_4" value="1"> 1</label>
                         <label><input type="radio" name="fit_4" value="2"> 2</label>

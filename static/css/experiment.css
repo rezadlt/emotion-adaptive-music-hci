@@ -581,6 +581,22 @@
     padding-left: 8px;
 }
 
+.playlist-item.emotion-match {
+    background: #fffbea;
+    border-left: 3px solid #ffd700;
+}
+
+.playlist-item.emotion-match.playing {
+    background: linear-gradient(90deg, #fffbea, #E8EAF6);
+    border-left: 4px solid #667eea;
+}
+
+.emotion-badge {
+    margin-left: 6px;
+    font-size: 12px;
+    vertical-align: middle;
+}
+
 .track-number {
     width: 24px;
     height: 24px;
